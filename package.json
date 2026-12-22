@@ -1,0 +1,27 @@
+{
+  "name": "atempo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "start": "node server/index.mjs",
+    "demo": "npm run build && npm start",
+    "test": "npm run build && node --test"
+  },
+  "dependencies": {
+    "lucide-react": "0.468.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3",
+    "jsdom": "29.1.1"
+  }
+}
