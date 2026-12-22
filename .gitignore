@@ -1,0 +1,16 @@
+node_modules/
+dist/
+data/
+*.log
+*.sqlite*
+*.db*
+.env*
+!.env.example
+.DS_Store
+.vscode/
+.idea/
+coverage/
+*.tsbuildinfo
+*.docx
+*.pdf
+*.zip
