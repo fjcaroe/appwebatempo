@@ -1,0 +1,19 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
+COPY build.mjs tsconfig.json ./
+COPY src/ ./src/
+COPY public/ ./public/
+COPY server/ ./server/
+RUN npm run build
+
+# Solo la muestra sintética, sin el servidor local ni su base de datos.
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production PORT=8080
+COPY --from=build /app/dist/Atempo.html ./dist/Atempo.html
+COPY deploy/server.mjs ./deploy/server.mjs
+USER node
+EXPOSE 8080
+CMD ["node", "deploy/server.mjs"]

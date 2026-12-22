@@ -541,7 +541,7 @@ function App() {
         )}
       </main>
       <footer className="wrap">
-        <span>Atempo · {PORTABLE ? 'Demo sin conexión' : 'Entorno de demostración'}</span>
+        <span>Atempo · {PORTABLE && window.location.protocol === 'file:' ? 'Demo sin conexión' : 'Entorno de demostración'}</span>
         <button onClick={() => setOverlay('register')}>
           <UserRoundPlus size={15} />
           Crear cuenta

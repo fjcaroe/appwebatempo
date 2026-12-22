@@ -23,6 +23,20 @@ Abre [Atempo en este equipo](http://127.0.0.1:4173/). El servidor escucha única
 
 Las versiones son independientes. El archivo portátil se genera con datos sintéticos y nunca incorpora la base local. La fecha de la muestra se actualiza al abrir una copia nueva o restaurar la demo.
 
+## QA en Cloud Run
+
+El contenedor publica la versión portátil. Cada navegador guarda su propio recorrido. Para mostrar una reserva a ambos lados, cambia de perfil en la misma pestaña. Usa siempre datos ficticios.
+
+Para publicar una revisión desde la raíz del repositorio, con el proyecto, las API y la cuenta de servicio de QA ya preparados, ejecuta lo siguiente.
+
+```sh
+npm test
+gcloud meta list-files-for-upload .
+gcloud run deploy atempo-qa --project=stepsconsulting --region=us-central1 --source=. --port=8080 --cpu=1 --memory=256Mi --min-instances=0 --max-instances=2 --service-account=atempo-qa@stepsconsulting.iam.gserviceaccount.com --allow-unauthenticated
+```
+
+Comprueba que la URL HTTPS devuelva 200 en `/` y 404 en `/api/state`. El servidor de QA se puede probar en local con `node deploy/server.mjs` tras compilar. El puerto predeterminado es 8080.
+
 ## Demostración de tres minutos
 
 1. **Cliente.** Entra como Valentina Rojas. Elige Asistencia personal en Providencia para mañana a las 10:00. Cambia de comuna o elige un horario desde las 17:00 para mostrar cómo cambia el comprobante.

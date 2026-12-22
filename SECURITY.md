@@ -1,6 +1,8 @@
 # Límites de la prueba de concepto
 
-**El prototipo está pensado para una presentación individual con información ficticia.** La versión web escucha en 127.0.0.1. No se debe exponer la API actual mediante un túnel, un proxy ni un servidor público.
+**El prototipo está pensado para una presentación individual con información ficticia.** La API de desarrollo escucha en 127.0.0.1. No se debe exponer mediante un túnel, un proxy ni un servidor público.
+
+La demo pública de QA admite visitas sin autenticación. El contenedor final incluye únicamente el servidor estático y el HTML de demostración. Solo acepta GET y HEAD en la raíz. La política de contenido limita los scripts y estilos a los generados en la compilación y bloquea el uso en marcos. Se solicita a los buscadores que excluyan la página. Cualquier persona con la URL puede ver los perfiles ficticios y simular sus acciones en su propio navegador.
 
 ## Controles implementados
 
