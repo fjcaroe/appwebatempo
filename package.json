@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && node build.mjs",
     "start": "node server/index.mjs",
     "demo": "npm run build && npm start",
+    "deploy:qa": "npm test && gcloud run deploy atempo-qa --project=stepsconsulting --region=us-central1 --source=. --port=8080 --cpu=1 --memory=256Mi --min-instances=0 --max-instances=2 --service-account=atempo-qa@stepsconsulting.iam.gserviceaccount.com --allow-unauthenticated",
     "test": "npm run build && node --test"
   },
   "dependencies": {

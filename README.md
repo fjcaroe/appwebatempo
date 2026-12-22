@@ -25,15 +25,19 @@ Las versiones son independientes. El archivo portátil se genera con datos sint�
 
 ## QA en Cloud Run
 
+La dirección de la demo es [atempo-qa.stepsapp.cl](https://atempo-qa.stepsapp.cl/). El [enlace directo de Cloud Run](https://atempo-qa-438967441895.us-central1.run.app/) sirve la misma aplicación. Los navegadores guardan los datos por separado para cada dirección.
+
 El contenedor publica la versión portátil. Cada navegador guarda su propio recorrido. Para mostrar una reserva a ambos lados, cambia de perfil en la misma pestaña. Usa siempre datos ficticios.
 
-Para publicar una revisión desde la raíz del repositorio, con el proyecto, las API y la cuenta de servicio de QA ya preparados, ejecuta lo siguiente.
+Con las dependencias instaladas y una sesión activa de Google Cloud CLI, ejecuta desde la raíz del repositorio el siguiente comando. En Windows, `gcloud.cmd` debe estar en el `PATH`.
 
 ```sh
-npm test
-gcloud meta list-files-for-upload .
-gcloud run deploy atempo-qa --project=stepsconsulting --region=us-central1 --source=. --port=8080 --cpu=1 --memory=256Mi --min-instances=0 --max-instances=2 --service-account=atempo-qa@stepsconsulting.iam.gserviceaccount.com --allow-unauthenticated
+npm run deploy:qa
 ```
+
+El comando compila y ejecuta las pruebas. Si pasan, publica una revisión de acceso público de `atempo-qa` en `stepsconsulting`, región `us-central1`, con la cuenta de servicio de QA. Puedes revisar los archivos que se enviarán con `gcloud meta list-files-for-upload .` antes de publicar.
+
+La identidad del contenedor no necesita roles de proyecto para servir el HTML. Para publicar desde tu equipo usa tu sesión personal de `gcloud auth login`. Mantén las credenciales de Google fuera del repositorio y de la imagen. El mapeo del dominio se conserva al actualizar el mismo servicio.
 
 Comprueba que la URL HTTPS devuelva 200 en `/` y 404 en `/api/state`. El servidor de QA se puede probar en local con `node deploy/server.mjs` tras compilar. El puerto predeterminado es 8080.
 

@@ -6,6 +6,14 @@ data/
 *.db*
 .env*
 !.env.example
+.gcloud/
+credentials.json
+application_default_credentials.json
+*service-account*.json
+*serviceAccount*.json
+*.pem
+*.key
+*.p12
 .DS_Store
 .vscode/
 .idea/
