@@ -6,6 +6,14 @@ Agenda web para solicitar un servicio de precio fijo y asignarlo al primer prest
 
 El piloto comparte una agenda persistente en PostgreSQL. Las reservas, los avisos y los cambios de estado se guardan de verdad. Usa información ficticia. Evita documentos de identidad, datos bancarios y teléfonos de terceros. El pago, el reembolso y la transferencia son simulaciones.
 
+## Probar el piloto sin correo
+
+1. Abre [Crear cuenta](https://atempo-qa.stepsapp.cl/#registro) y elige un usuario único de 4 a 24 caracteres y una clave exclusiva de al menos 12 caracteres.
+2. Guarda el código de recuperación en un gestor de contraseñas. Confirma los últimos seis caracteres y pulsa **Crear cuenta**. No compartas el código con el equipo.
+3. Completa un perfil con datos ficticios. Elige **Cliente** para reservar o **Prestador** para preparar tu ficha de servicios desde **Perfil**. La aprobación de prestadores sigue siendo manual. Para representar ambos roles, crea dos cuentas distintas.
+4. Para volver usa tu nombre de usuario y clave. [Recupera el acceso](https://atempo-qa.stepsapp.cl/#recuperar) con el código completo, una nueva contraseña y un nuevo respaldo. El código anterior deja de servir. Si pierdes ambos factores no hay recuperación automática.
+5. Las cuentas de prueba creadas a mano con correo antes de esta versión pueden seguir iniciando sesión por correo. La recuperación por código aplica a los nuevos alias. No se verifica un buzón, teléfono ni documento.
+
 ## Cómo abrir la demo en local
 
 Con Node.js 24 y npm, ejecuta estos comandos desde la raíz del proyecto.
@@ -27,9 +35,9 @@ Las versiones son independientes. El archivo portátil se genera con datos sint�
 
 ## Piloto con cuenta en Cloud Run
 
-1. En una base nueva de Supabase, ejecuta una vez [la migración inicial](supabase/migrations/001_atempo.sql) completa en SQL Editor como propietario. No la repitas en una base inicializada. [La prueba SQL](supabase/tests/pilot.sql) crea identidades ficticias dentro de una transacción que revierte al terminar. Puede quedar un salto de numeración.
+1. Ejecuta una vez las migraciones de [supabase/migrations](supabase/migrations) en orden numérico como propietario. En una base existente, aplica únicamente las pendientes. Los archivos de [supabase/tests](supabase/tests) comprueban la privacidad con datos transaccionales y terminan con rollback.
 2. Configura el servicio con `ATEMPO_ORIGIN` (la URL HTTPS canónica sin barra final), `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY`. Utiliza solo la clave publicable. Sin las tres variables el servidor solo ofrece la demo si todas están ausentes. Una configuración parcial impide el arranque.
-3. Para altas controladas de prueba, en **Authentication → Users → Add user → Create new user**, crea una identidad sintética exclusiva de QA con contraseña aleatoria y confirmación manual. Entrega las credenciales por un canal privado. Antes de abrir el registro, conecta SMTP, ajusta Site URL al dominio del piloto y prueba la confirmación y recuperación con cuentas autorizadas. El correo predeterminado de Supabase se limita al equipo del proyecto. La portada y la ruta pública de registro de la aplicación se habilitan juntas solo con `ATEMPO_SIGNUP=open`. Este ajuste de la aplicación es independiente de las opciones de Supabase Auth.
+3. Despliega [atempo-access](supabase/functions/atempo-access/index.ts) en el mismo proyecto Supabase. La función usa los permisos de servidor que proporciona el entorno de Supabase. No copies esos secretos a Cloud Run. Habilita la interfaz de registro y recuperación con `ATEMPO_SIGNUP=open` en QA. Limita también la función de Supabase si necesitas cerrar las altas. El ajuste de la interfaz por sí solo no la despublica.
 4. Inicia sesión en el dominio del piloto. Completa el perfil de cliente o prestador. Para comparar las dos cuentas usa dos perfiles de navegador distintos. Las pestañas normales comparten sesión. Los cambios se consultan al volver a la ventana y cada 15 segundos mientras está visible.
 5. Para habilitar la primera cuenta de administración, confirma personalmente quién la controla. Crea un cliente exclusivo sin reservas y copia su UUID desde Authentication. Ejecuta la siguiente consulta en SQL Editor después de sustituir el marcador. Verifica que haya devuelto exactamente una fila y vuelve a entrar.
 
@@ -40,6 +48,8 @@ where p.id='<UUID verificado>'::uuid and p.role='client'
   and not exists (select 1 from atempo_private.bookings where "clientId"=p.id)
 returning id, role;
 ```
+
+El prestador puede completar título, presentación, experiencia, servicios, comunas, días, horas y foto opcional. La disponibilidad es informativa. La ficha aparece para el cliente que tenga reservas aceptadas o completadas con ese prestador.
 
 La administración aprueba a cada prestador desde **Personas**. El cliente solicita un servicio y un prestador habilitado lo acepta. La bandeja oculta el contacto hasta la asignación. El cliente puede ver el aviso en la campana y cancelar. La finalización está disponible al terminar el bloque en hora chilena. Solo la demo permite anticiparla.
 
@@ -57,6 +67,8 @@ Usa la URL etiquetada para verificar GET / y /demo (200), GET /api/state (404) y
 gcloud run services describe atempo-qa --region=us-central1 --project=stepsconsulting --format="yaml(status.traffic,status.latestReadyRevisionName)"
 gcloud run services update-traffic atempo-qa --region=us-central1 --project=stepsconsulting --to-revisions=REVISION=100
 ```
+
+La prueba manual `node scripts/check-access.mjs --qa --candidate` crea un prestador sintético sin reservas y recorre alta, ficha, recuperación y cierre. Omite `--candidate` para verificar la URL pública. Solo se imprimen resultados.
 
 Para volver atrás, dirige el 100 % a la revisión anterior. El cambio de tráfico conserva PostgreSQL. Revisa la compatibilidad del esquema antes de cada actualización. Mantén las credenciales de Google fuera de Git y de las imágenes.
 

@@ -4,12 +4,20 @@ La ruta principal del dominio de QA es multiusuario. La demo pública en `/demo`
 
 ## Piloto compartido
 
-- El navegador envía solicitudes POST JSON al origen configurado. La pasarela exige ese origen, limita el tamaño de la solicitud y restringe los intentos por dirección de correo y por instancia. Este último control es complementario y no sustituye un límite distribuido. El registro de la aplicación viene cerrado. Esto no desactiva las altas en el servicio de Auth. Configura los límites de registro también en el proveedor antes de abrir el piloto a más personas.
+- El navegador envía solicitudes POST JSON al origen configurado. La pasarela exige ese origen, limita el tamaño de la solicitud y restringe los intentos por dirección de correo y por instancia. Este último control es complementario y no sustituye un límite distribuido. El registro por alias en QA se activa con `ATEMPO_SIGNUP=open`. La función de cuentas tiene su propio límite compartido por minuto. Para cerrar el registro hay que restringir también esa función.
 - Las sesiones de Supabase se transportan en cookies de host con Secure, HttpOnly y SameSite=Strict. La aplicación no entrega tokens en JSON ni guarda contraseñas en la base de negocio. El contenedor usa una clave publicable y la sesión del usuario. Nunca necesita la clave de servicio.
 - Las tablas de `atempo_private` tienen RLS activado y no conceden acceso directo a los roles de la API. Las funciones públicas delegan en funciones privadas con ruta de búsqueda fija. Las reglas se aplican en PostgreSQL incluso si se llama directamente a la API de datos.
 - El rol se resuelve con `auth.uid()`. La aplicación solo da de alta clientes o prestadores. Estos requieren aprobación manual. No se deduce acceso administrativo del correo. No se confía en el rol que declare el navegador.
 - Las reservas pendientes ocultan al cliente ante prestadores. Solo las partes asignadas ven el número de contacto mientras hay una reserva aceptada. Administración puede ver los perfiles y reservas. Una calificación puede aparecer en el perfil del prestador sin identificar al autor. Evita información privada en comentarios.
 - La base valida el precio y la disponibilidad, registra la comisión al reservar, bloquea la fila al asignar y aplica índices únicos por horario. Los avisos internos y el cambio de estado se escriben en la misma transacción. La campana no envía correos.
+
+## Identidad y recuperación sin buzón en QA
+
+- Los alias usan internamente el dominio reservado `piloto.atempo.invalid`. No representan direcciones comprobadas. La aplicación no acepta un correo externo como destino de alta o recuperación. La confirmación de seis caracteres verifica la copia del código en la interfaz. No acredita identidad. 
+- La web genera un código aleatorio de 16 bytes con Web Crypto. El servidor de Supabase conserva un resumen SHA-256 asociado al alias, separado de los perfiles. El código se intercambia mediante una actualización condicional atómica. Ni el código ni la clave se escriben en almacenamiento local. Usa un gestor de contraseñas. Un código perdido no puede volver a mostrarse.
+- La función atempo-access usa la API administrativa de Auth dentro de Supabase exclusivamente para crear identidades sintéticas y cambiar contraseñas con respaldo válido. No acepta un UUID del navegador. El servicio de reservas usa la sesión del usuario. Las cuentas previas y las administrativas quedan fuera de la recuperación por alias.
+- Tras un cambio de clave se verifica la generación del token y la vigencia de la sesión en cada operación de agenda. La sustitución del código y la actualización de Auth involucran dos servicios. Ante un corte conserva ambos códigos hasta comprobar la nueva clave. Si el alta queda sin respaldo, revisa la vinculación en Supabase con el titular. Nunca pidas el código al usuario.
+- La ficha admite una fotografía JPEG recortada y recodificada por la interfaz. PostgreSQL limita tamaño y marcadores, sin análisis antivirus. Los servicios, días, horas y comunas son descriptivos. La visualización exige ser el propietario o un cliente asociado por una reserva aceptada o completada.
 
 ## Demostración y desarrollo local
 
