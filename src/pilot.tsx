@@ -11,7 +11,7 @@ async function post<T>(path: string, payload: object = {}): Promise<T> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(18000),
+    signal: AbortSignal.timeout(35000),
   })
   if (response.status === 401) throw new SessionError()
   const data = await response.json()
@@ -21,6 +21,8 @@ async function post<T>(path: string, payload: object = {}): Promise<T> {
 
 function Portal() {
   const [initial, setInitial] = useState<State>()
+  const [notice, setNotice] = useState('')
+  const [step, setStep] = useState(0)
   const [email, setEmail] = useState<string>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
@@ -88,20 +90,29 @@ function Portal() {
     {error && <p role="alert" className="pilot-error">No se pudo cerrar tu sesión. Vuelve a intentar.</p>}
     <App pilot={{ initial, onLogout: logout, expired: expire }} />
   </>
-  return <PilotAccess email={email} error={error} busy={busy} onLogout={logout}
-    onAuth={(mode, email, password) => void attempt(async () => {
-      const result = await post<{ confirmation?: boolean }>(mode, { email, password })
-      if (result.confirmation) {
-        setError('Revisa tu correo para confirmar la cuenta y luego inicia sesión. Si ya tienes cuenta, intenta ingresar.')
+  return <>
+    {notice && <div role="status" className="access-notice">{notice}</div>}
+    <PilotAccess key={step} email={email} error={error} busy={busy} onLogout={logout}
+    onAuth={(mode, email, password, newCode, recoveryCode) => void attempt(async () => {
+      setNotice('')
+      const result = await post<{ loginRequired?: boolean }>(mode, { email, password, newCode, recoveryCode })
+      if (mode === 'recover' || result.loginRequired) {
+        reset()
+        setStep(n => n + 1)
+        setNotice(mode === 'recover'
+          ? 'Contraseña actualizada. Inicia sesión con tu nueva clave y conserva el nuevo código.'
+          : 'Cuenta creada. Inicia sesión para completar tu perfil.')
         return
       }
+      if (['#registro','#recuperar'].includes(location.hash)) history.replaceState(null,'','/')
       await load()
     })}
     onProfile={action => void attempt(async () => {
       const result = await post<ResponseData>('action', action)
       open(result.state)
     })}
-  />
+    />
+  </>
 }
 
 createRoot(document.getElementById('root')!).render(<Portal />)

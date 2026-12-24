@@ -406,3 +406,79 @@
   padding-left: 14px;
   border-left: 2px solid #dedffa;
 }
+
+.pilot-step {
+  margin-top: 16px;
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--pilot-gray);
+  overflow-wrap: anywhere;
+}
+.pilot-instruction {
+  color: var(--pilot-gray);
+  line-height: 1.55;
+  font-size: 15px;
+  margin-top: 12px;
+}
+.pilot-forgot {
+  display: block;
+  font-size: 14px;
+  margin: 8px 0 -6px auto;
+}
+.pilot-backup {
+  background: #f3f4ff;
+  border-block: 1px solid #d2d7fa;
+  border-radius: 12px;
+  margin-top: 21px;
+  padding: 13px clamp(13px, 3vw, 20px) 16px;
+}
+.pilot-backup > div {
+  display: flex;
+  gap: 4px 12px;
+  font-size: 14px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.pilot-backup .pilot-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pilot-key {
+  display: block;
+  user-select: all;
+  -webkit-user-select: all;
+  color: #27256f;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: clamp(17px, 4.5vw, 21px);
+  font-weight: 640;
+  letter-spacing: .055em;
+  line-height: 1.55;
+  margin-block: 12px;
+  max-width: 21ch;
+  overflow-wrap: anywhere;
+}
+.pilot-check {
+  text-transform: uppercase;
+  font-family: ui-monospace, Consolas, monospace;
+  letter-spacing: .22em;
+}
+@media (max-width: 790px) {
+  .pilot-content:has(.pilot-step) form {
+    margin-top: 16px;
+    gap: 13px;
+  }
+  .pilot-access:has(.pilot-step) .panorama { height: 19vw; }
+  .pilot-content:has(.pilot-step) .pilot-hint { margin-top: 5px; }
+  .pilot-step { margin-top: 10px; }
+}
+
+.access-notice {
+  padding: 12px 20px;
+  font-size: 15px;
+  background: #e3f7ef;
+  color: #155240;
+  text-align: center;
+  line-height: 1.5;
+}

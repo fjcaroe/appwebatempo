@@ -12,13 +12,13 @@ const actor = {
   verified: true, createdAt: '2026-12-23T12:00:00Z',
 }
 
-function mount(t, signedIn) {
+function mount(t, signedIn, hash='') {
   const calls = []
   const errors = []
   const virtualConsole = new VirtualConsole()
   virtualConsole.on('jsdomError', (err) => errors.push(err))
   const { window } = new JSDOM('<!doctype html><div id="root"></div>', {
-    url: origin + '/',
+    url: origin + '/' + hash,
     runScripts: 'outside-only',
     virtualConsole,
   })
@@ -46,7 +46,8 @@ function mount(t, signedIn) {
     const url = new URL(path, origin)
     const body = opts.body ? JSON.parse(opts.body) : {}
     calls.push({ origin: url.origin, path: url.pathname, method: opts.method, body })
-    if (url.pathname === '/pilot/login') {
+    if (url.pathname === '/pilot/recover') return Response.json({ok:true})
+    if (url.pathname === '/pilot/login' || url.pathname === '/pilot/signup') {
       signedIn = true
       return Response.json({ ok: true })
     }
@@ -68,6 +69,7 @@ function mount(t, signedIn) {
     return Response.json({ error: 'Acción inesperada' }, { status: 400 })
   }
 
+  if (hash) document.head.innerHTML = '<meta name="atempo-signup" content="open">'
   window.eval(script)
   const query = (selector) => document.querySelector(selector)
   const see = async (selector, pattern = /./) => {
@@ -136,3 +138,28 @@ test('Una sesión recuperada reserva sin enviar actorId ni ofrecer cambios de pe
   assertNoDemoControls()
   assert.doesNotMatch(query('dialog').textContent, /por correo/)
 })
+
+for(const hash of ['#registro','#recuperar']){
+  test('Acceso directo '+hash+' exige verificar el nuevo respaldo antes de guardar',async t=>{
+    const {query,see,calls}=mount(t,false,hash)
+    const recover=hash==='#recuperar'
+    await see('h1', recover?/Recupera tu cuenta/:/Crea tu cuenta/)
+    query('[name=email]').value='prueba_qa'
+    for(const name of ['password','confirmPassword']) query('[name='+name+']').value='CuentaSoloDePrueba-8080'
+    if(recover)query('[name=recoveryCode]').value='DEADBEEF-00000000-FEEDFACE-00000000'
+    query('form button[type=submit]').click()
+    const code=(await see('code.pilot-key')).textContent.replaceAll('-','').toLowerCase()
+    assert.match(code,/^[0-9a-f]{32}$/)
+    query('[name=checkCode]').value='XXXXXX'
+    query('form button[type=submit]').click()
+    await see('[role=alert]',/últimos 6/)
+    assert.equal(calls.length,1)
+    query('[name=checkCode]').value=code.slice(-6)
+    query('form button[type=submit]').click()
+    await see('h1', recover?/Inicia sesión/:/Reserva un servicio/)
+    assert.equal(calls[1].path,recover?'/pilot/recover':'/pilot/signup')
+    assert.equal(calls[1].body.newCode,code)
+    assert.ok(!query('code.pilot-key'))
+    if(recover)assert.equal(calls[1].body.recoveryCode,'deadbeef00000000feedface00000000')
+  })
+}

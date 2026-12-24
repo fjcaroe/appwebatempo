@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import type { Booking, ScreenProps, State, Status, User } from './types'
 import { Avatar, dateLabel, Modal, money } from './ui'
+import { Portrait, ProfessionalSummary } from './Professional'
 import './bookings.css'
 
 type Props = ScreenProps & { page: string; focusId?: string }
@@ -189,7 +190,7 @@ function Profile({ user, state }: { user: User; state: State }) {
   return (
     <div className="bk-profile">
       <div className="bk-person">
-        <Avatar size={58} name={user.name} />
+        <Portrait name={user.name} photo={user.professional?.photo} size={58} />
         <div>
           <h3>{user.name}</h3>
           {user.verified && (
@@ -200,6 +201,9 @@ function Profile({ user, state }: { user: User; state: State }) {
           )}
         </div>
       </div>
+      {state.actorId && user.professional && (
+        <ProfessionalSummary profile={user.professional} state={state} />
+      )}
       {items.length ? (
         <>
           <div className="bk-score">
@@ -242,7 +246,7 @@ function Details({ state, actor, booking: b, open }: ItemProps) {
       <Schedule b={b} state={state} />
       {other && (
         <div className="bk-person">
-          <Avatar size={40} name={other.name} />
+          <Portrait name={other.name} photo={other.professional?.photo} size={40} />
           <div>
             <small>{provider ? 'Cliente' : 'Prestador'}</small>
             <b>{other.name}</b>

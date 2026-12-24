@@ -15,8 +15,8 @@ const security = {
   'Content-Security-Policy': "default-src 'none'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:",
 }
 
-const apiNames = new Set(['login','signup','logout','state','action'])
-const actions = new Set(['register','book','cancel','accept','complete','rate','read','fee','service','area','payout','verify'])
+const apiNames = new Set(['login','signup','recover','logout','state','action'])
+const actions = new Set(['professional','register','book','cancel','accept','complete','rate','read','fee','service','area','payout','verify'])
 const json = (res,status,body) => {
   const data = Buffer.from(JSON.stringify(body))
   res.writeHead(status,{...security,'Content-Type':'application/json; charset=utf-8','Content-Length':data.length}).end(data)
@@ -35,15 +35,17 @@ function cookieValue(req,key) {
   return value && /^[A-Za-z0-9._~-]{1,6400}$/.test(value) ? value : ''
 }
 const denied = 'Tu sesión terminó. Vuelve a ingresar.'
-async function input(req) {
+async function input(req,limit) {
   let size=0
   const chunks=[]
   for await(const chunk of req) {
     size+=chunk.length
-    if(size>16384) throw new RangeError()
+    if(size>limit) throw new RangeError()
     chunks.push(chunk)
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  if (size > 16384 && body?.type !== 'professional') throw new RangeError()
+  return body
 }
 
 // Cada solicitud se ejecuta como su usuario. Nunca se utiliza una clave de servicio.
@@ -53,7 +55,7 @@ function createApi({url,key,origin,request=fetch,signupOpen=false}){
      || !/^https:\/\/[a-z0-9.-]+$/.test(origin)) throw Error('Configuración incompleta de Atempo.')
   async function supabase(path,payload,access=''){
     const reply=await request(url+path,{
-      method:payload===undefined?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+      method:payload===undefined?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(path.startsWith('/functions/') ? 20000 : 10000),
       headers:{apikey:key,'Content-Type':'application/json',...(access ? {Authorization:'Bearer '+access} : {})},
       body:payload===undefined ? undefined : JSON.stringify(payload)
     })
@@ -77,9 +79,10 @@ function createApi({url,key,origin,request=fetch,signupOpen=false}){
     if(req.headers.origin!==origin || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))
       return fail(res,403,'Abre Atempo en su dirección oficial.')
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return fail(res,415,'Se requiere JSON.')
-    if(Number(req.headers['content-length'])>16384)return fail(res,413,'Solicitud demasiado grande.')
+    const limit = name==='action' ? 98304 : 16384
+    if(Number(req.headers['content-length'])>limit)return fail(res,413,'Solicitud demasiado grande.')
     let body
-    try {body=await input(req)}catch(err){return fail(res,err instanceof RangeError?413:400,'Revisa la solicitud.')}
+    try {body=await input(req,limit)}catch(err){return fail(res,err instanceof RangeError?413:400,'Revisa la solicitud.')}
     if(!body||typeof body!=='object'||Array.isArray(body))return fail(res,400,'Revisa la solicitud.')
     let access=cookieValue(req,'access')
     const refresh=cookieValue(req,'refresh')
@@ -88,27 +91,46 @@ function createApi({url,key,origin,request=fetch,signupOpen=false}){
       if(access)await supabase('/auth/v1/logout?scope=local',{},access).catch(()=>null)
       return json(res,200,{ok:true})
     }
-    if(name==='signup' && !signupOpen)return fail(res,403,'El piloto funciona por invitación. Solicita una cuenta al equipo de Atempo.')
-    if(name==='login'||name==='signup'){
-      const email=typeof body.email==='string'?body.email.trim().toLowerCase():''
+    if(name==='login'||name==='signup'||name==='recover'){
+      const register = name==='signup'
+      const recover = name==='recover'
+      if((register || recover) && !signupOpen)return fail(res,403,'El acceso web aún no está habilitado.')
+      const handle = typeof body.email==='string' ? body.email.trim().toLowerCase() : ''
+      const isAlias = /^[a-z][a-z0-9_]{3,23}$/.test(handle)
+      const email = isAlias ? handle+'@piloto.atempo.invalid' : handle
       const password=body.password
-      if(email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||typeof password!=='string'||!password||password.length>256)
-        return fail(res,400,'Revisa tu correo y contraseña.')
-      const signup=name==='signup'
-      if(signup&&password.length<10)return fail(res,400,'La contraseña debe tener al menos 10 caracteres.')
+      if(email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password!=='string'||!password||password.length>256)
+        return fail(res,400,'Revisa tu usuario y contraseña.')
       if(!withinLimit(email))return fail(res,429,'Espera un minuto antes de volver a intentar.')
-      const result=await supabase(signup?'/auth/v1/signup':'/auth/v1/token?grant_type=password',{email,password})
-      if(!result.ok){
-        if(result.status===429)return fail(res,429,'Demasiados intentos. Prueba de nuevo más tarde.')
-        if(result.data?.error_code==='email_address_not_authorized')return fail(res,403,'El registro del piloto requiere invitación. Solicita acceso al equipo de Atempo.')
-        if(result.data?.error_code==='email_not_confirmed')return fail(res,403,'Confirma tu correo antes de entrar.')
-        if(result.data?.error_code==='weak_password')return fail(res,400,'Usa una contraseña más segura.')
-        if(result.status>=500)return fail(res,503,'No fue posible acceder al servicio de cuentas. Intenta de nuevo o explora la demo.')
-        return fail(res,400,signup?'No se pudo crear la cuenta. Si ya estás registrado, inicia sesión.':'Revisa tu correo y contraseña.')
+      if(register || recover){
+        const {newCode,recoveryCode} = body
+        const valid = c => typeof c==='string' && /^[a-f0-9]{32}$/.test(c)
+        if (!isAlias || !valid(newCode) || (recover && (!valid(recoveryCode) || newCode===recoveryCode)))
+          return fail(res,400,'Revisa el usuario y el código de recuperación.')
+        if(Array.from(password).length<12 || Buffer.byteLength(password)>72 || password.includes('\0'))
+          return fail(res,400,'Usa al menos 12 caracteres y un máximo de 72 bytes.')
+        const provision = await supabase('/functions/v1/atempo-access',{
+          mode:name, handle, password, newCode, ...(recover ? {recoveryCode} : {})
+        })
+        const code = provision.data?.code
+        if(provision.status===429)return fail(res,429,'Espera un minuto antes de volver a intentar.')
+        if(code==='taken')return fail(res,409,'Elige otro usuario. Si ya tienes cuenta, inicia sesión.')
+        if(code==='weak')return fail(res,400,'Elige una contraseña distinta y más segura.')
+        if(code==='mismatch'||code==='invalid')return fail(res,400,'Revisa el usuario y el código de recuperación.')
+        if(code==='incomplete')return fail(res,503,'Tu cuenta quedó sin respaldo. Guarda el código y contacta al equipo antes de continuar.')
+        if(!provision.ok || code !== (register?'created':'recovered'))
+          return fail(res,503,'No pudimos confirmar la operación. Conserva tus códigos y prueba iniciar sesión antes de reintentar.')
+        if(recover){
+          session(res,null)
+          return json(res,200,{ok:true})
+        }
       }
-      if(!result.data?.access_token||!result.data?.refresh_token){
-        if(signup&&result.data?.id)return json(res,200,{confirmation:true})
-        return fail(res,502,'No pudimos iniciar la sesión.')
+      const result=await supabase('/auth/v1/token?grant_type=password',{email,password})
+      if(!result.ok || !result.data?.access_token || !result.data?.refresh_token){
+        if(register)return json(res,200,{loginRequired:true})
+        if(result.status===429)return fail(res,429,'Demasiados intentos. Prueba de nuevo más tarde.')
+        if(result.status>=500)return fail(res,503,'No fue posible conectar con el servicio de cuentas.')
+        return fail(res,400,'Revisa tu usuario y contraseña.')
       }
       session(res,result.data)
       return json(res,200,{ok:true})

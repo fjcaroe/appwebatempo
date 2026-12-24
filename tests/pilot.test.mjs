@@ -23,7 +23,7 @@ function assertPublic(body) {
   }
 }
 
-async function pilot(t) {
+async function pilot(t, signupOpen = false) {
   const calls = []
   // El único transporte HTTP real de estas pruebas es el servidor en loopback.
   const request = async (target, opts) => {
@@ -32,6 +32,11 @@ async function pilot(t) {
     const path = endpoint.pathname + endpoint.search
     const headers = new Headers(opts.headers)
     calls.push({ path, headers, body: opts.body && JSON.parse(opts.body) })
+    if (path === '/functions/v1/atempo-access') {
+      const {mode,recoveryCode} = calls.at(-1).body
+      if(mode === 'recover' && recoveryCode !== 'b'.repeat(32)) return Response.json({code:'mismatch'}, { status:400 })
+      return Response.json({code:mode==='signup'?'created':'recovered'})
+    }
     if (path === '/auth/v1/token?grant_type=password') {
       return Response.json({ access_token: access, refresh_token: refresh, expires_in: 3600, user: account })
     }
@@ -40,7 +45,7 @@ async function pilot(t) {
     if (endpoint.pathname === '/auth/v1/logout') return new Response(null, { status: 204 })
     return Response.json({ error: 'Ruta inesperada' }, { status: 404 })
   }
-  const server = createPreview({ url, key, origin, request }).listen(0, '127.0.0.1')
+  const server = createPreview({ url, key, origin, request, signupOpen }).listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => new Promise((resolve) => server.close(resolve)))
   const base = 'http://127.0.0.1:' + server.address().port
@@ -167,4 +172,45 @@ test('La invitación y la cuenta activa se comprueban antes de llamar al proveed
   assert.equal(calls.length, 0)
   assert.equal((await send(account.id)).status, 200)
   assert.equal(calls.at(-1).path, '/rest/v1/rpc/atempo_act')
+})
+
+test('Alta por alias, ingreso compatible y rotación sin correos ni secretos en las respuestas', async t => {
+  const {calls, get, post} = await pilot(t,true)
+  assert.match(await (await get('/')).text(), /atempo-signup/)
+  const user={email:'Usuario_qa',password:credentials.password,newCode:'a'.repeat(32)}
+  const created=await post('/pilot/signup',user)
+  assert.equal(created.status,200)
+  assert.deepEqual(await created.json(),{ok:true})
+  assert.equal(calls[0].body.handle,'usuario_qa')
+  assert.equal(calls[1].body.email,'usuario_qa@piloto.atempo.invalid')
+  assert.equal((await post('/pilot/login', user)).status,200)
+  assert.equal(calls.at(-1).body.email,'usuario_qa@piloto.atempo.invalid')
+  const mismatch=await post('/pilot/recover',{...user,recoveryCode:'c'.repeat(32)})
+  assert.equal(mismatch.status,400)
+  assert.ok(!mismatch.headers.has('set-cookie'))
+  const updated=await post('/pilot/recover',{...user,recoveryCode:'b'.repeat(32)})
+  assert.equal(updated.status,200)
+  assert.deepEqual(await updated.json(),{ok:true})
+  assert.ok(updated.headers.getSetCookie().every(v=>v.includes('Max-Age=0')))
+  assert.ok(!calls.some(c=>/signup|invite|magiclink/.test(c.path)))
+})
+
+test('Se rechazan altas con correos externos, claves cortas y códigos incompletos',async t=>{
+  const {calls,post}=await pilot(t,true)
+  const body={email:'cuenta',password:credentials.password,newCode:'d'.repeat(32)}
+  for (const patch of [{email:'alguien@example.com'},{password:'corta'},{newCode:'123456'}]){
+    assert.equal((await post('/pilot/signup',{...body,...patch})).status,400)
+  }
+  assert.equal((await post('/pilot/recover',{...body,recoveryCode:body.newCode})).status,400)
+  assert.equal(calls.length,0)
+})
+
+test('Solo la ficha admite una carga mayor y siempre con sesión',async t=>{
+  const {login,post}=await pilot(t)
+  const cookie=await login()
+  const body={type:'professional',profile:{photo:'a'.repeat(60000)}}
+  assert.equal((await post('/pilot/action',body)).status,401)
+  assert.equal((await post('/pilot/action',body,cookie)).status,200)
+  assert.equal((await post('/pilot/action',{...body,type:'rate'},cookie)).status,413)
+  assert.equal((await post('/pilot/action',{type:'professional',profile:{photo:'b'.repeat(100000)}},cookie)).status,413)
 })

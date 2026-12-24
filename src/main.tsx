@@ -30,6 +30,7 @@ import type { Action, ResponseData, Role, ScreenProps, State, User } from './typ
 import Reserve from './Reserve'
 import Admin from './Admin'
 import Bookings from './Bookings'
+import Professional from './Professional'
 import { offlineState, offlineAction } from './offline'
 
 declare const PORTABLE: boolean
@@ -51,7 +52,7 @@ function saveSession(key: string, value: string) {
 }
 const menus = {
   client: { reservar: 'Nueva reserva', reservas: 'Mis reservas' },
-  provider: { bandeja: 'Bandeja', agenda: 'Mi agenda', ingresos: 'Ingresos' },
+  provider: { bandeja: 'Bandeja', agenda: 'Mi agenda', ingresos: 'Ingresos', ...(typeof PILOT !== 'undefined' && PILOT ? { perfil: 'Perfil' } : {}) },
   admin: { resumen: 'Resumen', personas: 'Personas', configuracion: 'Configuración' },
 }
 const roles = { client: 'Cliente', provider: 'Prestador', admin: 'Administración' }
@@ -529,7 +530,7 @@ export function App({ pilot }: { pilot?: Pilot }) {
                     <Avatar name={actor.name} size={42} />
                     <span>
                       {actor.name}
-                      <small>{actor.email}</small>
+                      <small>{actor.email.endsWith('@piloto.atempo.invalid') ? '@' + actor.email.split('@')[0] : actor.email}</small>
                     </span>
                   </div>
                   <hr />
@@ -573,6 +574,8 @@ export function App({ pilot }: { pilot?: Pilot }) {
         )}
         {role === 'admin' ? (
           <Admin {...props} />
+        ) : pilot && actor.role === 'provider' && page === 'perfil' ? (
+          <Professional {...props} />
         ) : page === 'reservar' ? (
           <Reserve
             {...props}

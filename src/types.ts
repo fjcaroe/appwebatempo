@@ -1,5 +1,17 @@
 export type Role = 'client' | 'provider' | 'admin'
+export interface ProfessionalProfile {
+  title: string
+  bio: string
+  years: number
+  serviceIds: string[]
+  areaIds: string[]
+  days: number[]
+  start: string
+  end: string
+  photo: string
+}
 export interface User {
+  professional?: ProfessionalProfile | null
   id: string
   role: Role
   name: string
@@ -71,6 +83,7 @@ export type Action =
       birth: string
       role: 'client' | 'provider'
     }
+  | { type: 'professional'; profile: ProfessionalProfile }
   | { type: 'verify'; userId: string }
   | {
       type: 'book'

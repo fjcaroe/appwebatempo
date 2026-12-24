@@ -1,16 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, ArrowUpRight, BriefcaseBusiness, Eye, EyeOff, Mail, UserRound } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, BriefcaseBusiness, Copy, Eye, EyeOff, UserRound } from 'lucide-react'
 import type { Action } from './types'
 import Santiago from './Santiago'
 import './pilot.css'
 
-type Mode = 'login' | 'signup'
+type Mode = 'login' | 'signup' | 'recover'
 type Profile = Extract<Action, { type: 'register' }>
 type AccessProps = {
   email?: string
   busy: boolean
   error: string
-  onAuth: (mode: Mode, email: string, password: string) => void
+  onAuth: (mode: Mode, email: string, password: string, newCode?: string, recoveryCode?: string) => void
   onProfile: (action: Profile) => void
   onLogout: () => void
 }
@@ -81,7 +81,7 @@ function ProfileForm({ email, busy, error, onProfile, onLogout }: AccessProps & 
   return (
     <>
       <h1>Completa tu perfil</h1>
-      <p className="pilot-identity"><Mail size={16} aria-hidden="true" /> <span>{email}</span></p>
+      <p className="pilot-identity"><UserRound size={16} aria-hidden="true" /> <span>{email.replace(/^([^@]+)@piloto\.atempo\.invalid$/i, '@$1')}</span></p>
       <p className="pilot-hint">Usa datos ficticios en este piloto. No se realizan cobros.</p>
       <form onSubmit={submit} onChange={() => { setValidation(''); setEdited(true) }} aria-busy={busy}>
         <fieldset disabled={busy}>
@@ -125,67 +125,227 @@ function ProfileForm({ email, busy, error, onProfile, onLogout }: AccessProps & 
   )
 }
 
+type Pending = {
+  mode: Exclude<Mode, 'login'>
+  username: string
+  password: string
+  newCode: string
+  recoveryCode?: string
+}
+
+const normalizeCode = (value: string) => value.replace(/[\s-]/g, '').toLowerCase()
+function createCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('')
+}
+
+function Backup({ pending, busy, error, onAuth, back }: Pick<AccessProps, 'busy' | 'error' | 'onAuth'> & {
+  pending: Pending
+  back: () => void
+}) {
+  const { newCode, username, password, mode, recoveryCode } = pending
+  const [copied, setCopied] = useState('')
+  const [validation, setValidation] = useState('')
+  const [edited, setEdited] = useState(true)
+  const formatted = newCode.toUpperCase().match(/.{8}/g)!.join('-')
+  const feedback = validation || (!edited && error)
+  const signup = mode === 'signup'
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(formatted)
+      setCopied('Código copiado. Guárdalo en tu gestor de contraseñas.')
+    } catch {
+      setCopied('Selecciona el código y cópialo manualmente.')
+    }
+  }
+  const verify = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (busy) return
+    const data = new FormData(event.currentTarget)
+    const check = normalizeCode(String(data.get('checkCode') ?? ''))
+    if (check !== newCode.slice(-6)) {
+      setValidation('Revisa los últimos 6 caracteres del código que aparece arriba.')
+      return
+    }
+    setValidation('')
+    setEdited(false)
+    onAuth(mode, username, password, newCode, recoveryCode)
+  }
+
+  return (
+    <>
+      <div className="pilot-step">Paso 2 de 2 · @{username}</div>
+      <h1>{signup ? 'Guarda tu código' : 'Guarda el nuevo código'}</h1>
+      <p className="pilot-instruction">
+        {signup
+          ? 'Lo necesitarás si olvidas tu contraseña. Solo lo verás en esta pantalla.'
+          : 'Cuando cambies tu contraseña, este código reemplazará al anterior.'}
+      </p>
+      <div className="pilot-backup">
+        <div>
+          <strong>Código de recuperación</strong>
+          <button className="pilot-switch" type="button" onClick={copy} disabled={busy}>
+            <Copy size={15} aria-hidden="true" /> Copiar
+          </button>
+        </div>
+        <code className="pilot-key" translate="no">{formatted}</code>
+        <p role="status" className="pilot-hint">{copied || 'Guárdalo en privado. Quien lo tenga podría acceder a tu cuenta.'}</p>
+      </div>
+      <form onSubmit={verify} aria-busy={busy} onChange={() => { setEdited(true); setValidation('') }}>
+        <label>
+          Escribe los últimos 6 caracteres
+          <input name="checkCode" className="pilot-check" required autoComplete="off" maxLength={6}
+            placeholder="••••••" autoCapitalize="characters" spellCheck={false} disabled={busy} />
+        </label>
+        {feedback && <p role="alert" className="pilot-error">{feedback}</p>}
+        <button className="pilot-next" type="submit" disabled={busy}>
+          {busy ? 'Un momento…' : signup ? 'Crear cuenta' : 'Cambiar contraseña'}
+          <ArrowRight size={19} aria-hidden="true" />
+        </button>
+      </form>
+      <button type="button" className="pilot-switch" disabled={busy} onClick={back}>Volver a los datos</button>
+    </>
+  )
+}
+
+function accessMode(open: boolean): Mode {
+  if (open && location.hash === '#registro') return 'signup'
+  if (open && location.hash === '#recuperar') return 'recover'
+  return 'login'
+}
+
 function Credentials({ busy, error, onAuth }: AccessProps) {
   const selfSignup = document.querySelector('meta[name="atempo-signup"]')?.getAttribute('content') === 'open'
-  const [mode, setMode] = useState<Mode>('login')
+  const [mode, setMode] = useState<Mode>(() => accessMode(selfSignup))
   const [reveal, setReveal] = useState(false)
   const [edited, setEdited] = useState(false)
+  const [validation, setValidation] = useState('')
+  const [pending, setPending] = useState<Pending>()
+  const [savedUsername, setSavedUsername] = useState('')
+  const login = mode === 'login'
   const signup = mode === 'signup'
-  const headline = signup ? 'Crea tu cuenta' : 'Inicia sesión'
+  const recover = mode === 'recover'
+  const feedback = validation || (!edited && error)
+
+  function clearStep() {
+    setPending(undefined)
+    setReveal(false)
+    setEdited(true)
+    setValidation('')
+  }
+  function switchMode(next: Mode) {
+    clearStep()
+    setMode(next)
+    setSavedUsername('')
+    history.replaceState(null, '', next === 'signup' ? '/#registro' : next === 'recover' ? '/#recuperar' : '/')
+  }
+  useEffect(() => {
+    const followLink = () => {
+      clearStep()
+      setMode(accessMode(selfSignup))
+      setSavedUsername('')
+    }
+    window.addEventListener('hashchange', followLink)
+    return () => window.removeEventListener('hashchange', followLink)
+  }, [selfSignup])
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (busy) return
     const data = new FormData(event.currentTarget)
-    setEdited(false)
+    const username = String(data.get('email') ?? '').trim().toLowerCase()
+    const password = String(data.get('password') ?? '')
     setReveal(false)
-    onAuth(mode, String(data.get('email') ?? '').trim().toLowerCase(), String(data.get('password') ?? ''))
+    setValidation('')
+    if (mode === 'login') {
+      setEdited(false)
+      onAuth(mode, username, password)
+      return
+    }
+    if (!/^[a-z][a-z0-9_]{3,23}$/.test(username))
+      return setValidation('Usa de 4 a 24 caracteres. Empieza con una letra y usa solo letras de la a a la z, números o guion bajo.')
+    const recoveryCode = recover ? normalizeCode(String(data.get('recoveryCode') ?? '')) : undefined
+    if (recover && !/^[a-f0-9]{32}$/.test(recoveryCode || ''))
+      return setValidation('Revisa el código de recuperación. Debe tener 32 caracteres, sin contar los guiones.')
+    if (Array.from(password).length < 12 || new Blob([password]).size > 72)
+      return setValidation('La contraseña requiere al menos 12 caracteres y un máximo de 72 bytes. Los emojis y las tildes ocupan más espacio.')
+    if (password !== data.get('confirmPassword'))
+      return setValidation('Las contraseñas no coinciden. Vuelve a escribirlas.')
+    setSavedUsername(username)
+    setPending({ mode, username, password, recoveryCode, newCode: createCode() })
   }
+
+  if (pending) return <Backup {...{ pending, busy, error, onAuth }} back={clearStep} />
+
   return (
     <>
-      <h1>{headline}</h1>
-      {selfSignup ? <p className="pilot-alternate">
-        {signup ? '¿Ya tienes una cuenta?' : '¿Primera vez en Atempo?'}{' '}
-        <button type="button" className="pilot-switch" disabled={busy} onClick={() => {
-          setMode(signup ? 'login' : 'signup')
-          setReveal(false)
-          setEdited(true)
-        }}>{signup ? 'Iniciar sesión' : 'Crear cuenta'}</button>
-      </p> : (
+      {!login && <div className="pilot-step">Paso 1 de 2</div>}
+      <h1>{signup ? 'Crea tu cuenta' : recover ? 'Recupera tu cuenta' : 'Inicia sesión'}</h1>
+      {selfSignup ? (
+        login ? <p className="pilot-alternate">
+          ¿Primera vez en Atempo?{' '}
+          <button type="button" className="pilot-switch" disabled={busy} onClick={() => switchMode('signup')}>Crear cuenta</button>
+        </p> : <p className="pilot-instruction">{signup
+          ? 'Elige un usuario para entrar sin correo. En el siguiente paso guardarás tu código de recuperación.'
+          : 'Ingresa el código que guardaste y elige una nueva contraseña. Si perdiste el código, contacta al equipo de Atempo.'}</p>
+      ) : (
         <details className="pilot-invite">
           <summary>Acceso por invitación <span>¿Cómo participar?</span></summary>
           <p>Pide tu cuenta de prueba al equipo de Atempo. Cuando entres por primera vez podrás elegir si quieres reservar o prestar servicios. Para conocer la plataforma sin cuenta, abre la demo.</p>
         </details>
       )}
-      <form onSubmit={submit} onChange={() => setEdited(true)} aria-busy={busy}>
-        <label>
-          Correo electrónico
-          <input name="email" type="email" inputMode="email" autoComplete="username" required
-            autoCapitalize="none" spellCheck={false} maxLength={254} disabled={busy} placeholder="tu@correo.cl" />
-        </label>
+      <form key={mode} onSubmit={submit} onChange={() => { setEdited(true); setValidation('') }} aria-busy={busy}>
         <div>
-          <label htmlFor="pilot-password">Contraseña</label>
+          <label>
+            {login ? 'Usuario o correo electrónico' : 'Nombre de usuario'}
+            <input name="email" type="text" autoComplete="username" required defaultValue={savedUsername}
+              autoCapitalize="none" spellCheck={false} maxLength={login ? 254 : 24} disabled={busy}
+              aria-describedby={signup ? 'pilot-name' : undefined} placeholder={signup ? 'Ej. camila_23' : 'Tu usuario'} />
+          </label>
+          {signup && <p id="pilot-name" className="pilot-hint">De 4 a 24 caracteres. Empieza con una letra y usa letras sin tildes, números o guion bajo.</p>}
+        </div>
+        {recover && <label>
+          Código de recuperación
+          <input name="recoveryCode" type="password" required autoComplete="off" maxLength={64}
+            placeholder="Pega tu código de 32 caracteres" spellCheck={false} disabled={busy} />
+        </label>}
+        <div>
+          <label htmlFor="pilot-password">{recover ? 'Nueva contraseña' : 'Contraseña'}</label>
           <div className="pilot-password">
-            <input key={mode} id="pilot-password" name="password" type={reveal ? 'text' : 'password'}
-              required minLength={signup ? 10 : undefined} autoComplete={signup ? 'new-password' : 'current-password'}
-              aria-describedby={signup ? 'pilot-length' : undefined} spellCheck={false}
+            <input id="pilot-password" name="password" type={reveal ? 'text' : 'password'}
+              required minLength={login ? undefined : 12} autoComplete={login ? 'current-password' : 'new-password'}
+              aria-describedby={login ? undefined : 'pilot-length'} spellCheck={false}
               autoCapitalize="none" disabled={busy} />
             <button type="button" aria-label={reveal ? 'Ocultar contraseña' : 'Mostrar contraseña'}
               disabled={busy} onClick={() => setReveal(!reveal)}>
               {reveal ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
             </button>
           </div>
-          {signup && <p id="pilot-length" className="pilot-hint">Usa al menos 10 caracteres y una clave exclusiva para esta prueba.</p>}
+          {!login && <p id="pilot-length" className="pilot-hint">Usa al menos 12 caracteres y una clave exclusiva para esta prueba.</p>}
+          {login && selfSignup && (
+            <button className="pilot-switch pilot-forgot" type="button" disabled={busy} onClick={() => switchMode('recover')}>
+              Olvidé mi contraseña
+            </button>
+          )}
         </div>
-        {error && !edited && <p role="alert" className="pilot-error">{error}</p>}
+        {!login && <label>
+          Confirma tu contraseña
+          <input type="password" name="confirmPassword" autoComplete="new-password" required minLength={12}
+            spellCheck={false} disabled={busy} />
+        </label>}
+        {feedback && <p role="alert" className="pilot-error">{feedback}</p>}
         <button className="pilot-next" type="submit" disabled={busy}>
-          {busy ? 'Un momento…' : signup ? 'Crear cuenta' : 'Iniciar sesión'}
+          {busy ? 'Un momento…' : login ? 'Iniciar sesión' : 'Continuar'}
           <ArrowRight size={19} aria-hidden="true" />
         </button>
       </form>
-      <a className="pilot-demo" href="/demo">
+      {login ? <a className="pilot-demo" href="/demo">
         <span>Explorar la demo sin cuenta</span>
         <ArrowUpRight size={18} aria-hidden="true" />
-      </a>
+      </a> : <button type="button" className="pilot-switch" disabled={busy} onClick={() => switchMode('login')}>
+        Volver al inicio de sesión
+      </button>}
     </>
   )
 }
