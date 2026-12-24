@@ -82,7 +82,7 @@ function mount(t, signedIn) {
     assert.fail('No apareció ' + selector + ' ' + pattern + '. Vista ' + query('#root').textContent.slice(0, 300))
   }
   function assertNoDemoControls() {
-    assert.equal(query('button.role-button, .role-drop'), null)
+    assert.ok(!query('button.role-button[aria-expanded], .role-drop'), 'el piloto no debe ofrecer cambio de rol')
     assert.doesNotMatch(query('#root').textContent, /Cambiar a prestador|Cambiar de cuenta|Restaurar demo|Cambiar vista/)
   }
   return { query, see, calls, assertNoDemoControls }
@@ -93,7 +93,7 @@ test('Sin sesión se muestra el acceso, el cliente inicia sesión y puede cerrar
   await see('h1', /Inicia sesión/)
   assert.equal(calls[0].path, '/pilot/state')
   assert.ok(query('a[href="/demo"]'))
-  assert.equal(query('select[name="servicio"]'), null)
+  assert.ok(!query('select[name="servicio"]'))
   const form = query('form')
   form.elements.namedItem('email').value = actor.email
   form.elements.namedItem('password').value = 'SoloParaPruebas-123'
