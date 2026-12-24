@@ -93,6 +93,7 @@ test('Sin sesión se muestra el acceso, el cliente inicia sesión y puede cerrar
   await see('h1', /Inicia sesión/)
   assert.equal(calls[0].path, '/pilot/state')
   assert.ok(query('a[href="/demo"]'))
+  assert.match(query('details summary').textContent, /Acceso por invitación/)
   assert.ok(!query('select[name="servicio"]'))
   const form = query('form')
   form.elements.namedItem('email').value = actor.email

@@ -45,11 +45,11 @@ async function pilot(t) {
   t.after(() => new Promise((resolve) => server.close(resolve)))
   const base = 'http://127.0.0.1:' + server.address().port
   const get = (path) => fetch(base + path, { redirect: 'error' })
-  const post = (path, body, cookie = '', source = origin) =>
+  const post = (path, body, cookie = '', source = origin, extra = {}) =>
     fetch(base + path, {
       method: 'POST',
       redirect: 'error',
-      headers: { 'Content-Type': 'application/json', Origin: source, Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Origin: source, Cookie: cookie, ...extra },
       body: JSON.stringify(body),
     })
 
@@ -153,4 +153,18 @@ test('Inicio, lectura y escritura por RPC, cierre y eliminación de cookies sin 
     assert.ok(cleared.some((entry) =>
       entry.startsWith(name + '=') && /Max-Age=0\b|Expires=Thu, 01 Jan 1970/i.test(entry)))
   }
+})
+
+test('La invitación y la cuenta activa se comprueban antes de llamar al proveedor', async t => {
+  const { post, calls, get } = await pilot(t)
+  assert.doesNotMatch(await (await get('/')).text(), /atempo-signup/)
+  assert.equal((await post('/pilot/signup', credentials)).status, 403)
+  const ticket = id => '__Host-atempo-access=fake.' + Buffer.from(JSON.stringify({ sub: id })).toString('base64url') + '.test'
+  const headers = { 'X-Atempo-Profile': account.id }
+  const action = { type: 'read' }
+  const send = id => post('/pilot/action', action, ticket(id), origin, headers)
+  assert.equal((await send('otro')).status, 409)
+  assert.equal(calls.length, 0)
+  assert.equal((await send(account.id)).status, 200)
+  assert.equal(calls.at(-1).path, '/rest/v1/rpc/atempo_act')
 })

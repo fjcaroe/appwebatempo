@@ -382,3 +382,27 @@
     min-height: 46px;
   }
 }
+
+.pilot-invite {
+  margin-top: 12px;
+  color: var(--pilot-gray);
+  line-height: 1.5;
+  font-size: 14px;
+}
+.pilot-invite summary {
+  cursor: pointer;
+  list-style: none;
+}
+.pilot-invite summary::-webkit-details-marker { display: none; }
+.pilot-invite span {
+  margin-left: 4px;
+  color: #4242c9;
+  font-weight: 590;
+}
+.pilot-invite summary:hover span,
+.pilot-invite[open] span { text-decoration: underline; text-underline-offset: 3px; }
+.pilot-invite p {
+  margin-top: 12px;
+  padding-left: 14px;
+  border-left: 2px solid #dedffa;
+}

@@ -126,6 +126,7 @@ function ProfileForm({ email, busy, error, onProfile, onLogout }: AccessProps & 
 }
 
 function Credentials({ busy, error, onAuth }: AccessProps) {
+  const selfSignup = document.querySelector('meta[name="atempo-signup"]')?.getAttribute('content') === 'open'
   const [mode, setMode] = useState<Mode>('login')
   const [reveal, setReveal] = useState(false)
   const [edited, setEdited] = useState(false)
@@ -142,14 +143,19 @@ function Credentials({ busy, error, onAuth }: AccessProps) {
   return (
     <>
       <h1>{headline}</h1>
-      <p className="pilot-alternate">
+      {selfSignup ? <p className="pilot-alternate">
         {signup ? '¿Ya tienes una cuenta?' : '¿Primera vez en Atempo?'}{' '}
         <button type="button" className="pilot-switch" disabled={busy} onClick={() => {
           setMode(signup ? 'login' : 'signup')
           setReveal(false)
           setEdited(true)
         }}>{signup ? 'Iniciar sesión' : 'Crear cuenta'}</button>
-      </p>
+      </p> : (
+        <details className="pilot-invite">
+          <summary>Acceso por invitación <span>¿Cómo participar?</span></summary>
+          <p>Pide tu cuenta de prueba al equipo de Atempo. Cuando entres por primera vez podrás elegir si quieres reservar o prestar servicios. Para conocer la plataforma sin cuenta, abre la demo.</p>
+        </details>
+      )}
       <form onSubmit={submit} onChange={() => setEdited(true)} aria-busy={busy}>
         <label>
           Correo electrónico

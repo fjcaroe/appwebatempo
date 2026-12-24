@@ -379,7 +379,7 @@ export function App({ pilot }: { pilot?: Pilot }) {
       } else {
         const res = await fetch(pilot ? '/pilot/action' : '/api/action', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(pilot ? { 'X-Atempo-Profile': actor.id } : {}) },
           body: JSON.stringify(pilot ? action : { ...action, actorId: actor.id }),
           signal: AbortSignal.timeout(12000),
         })

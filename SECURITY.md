@@ -1,10 +1,19 @@
-# Límites de la prueba de concepto
+# Atempo · Seguridad del piloto
 
-**El prototipo está pensado para una presentación individual con información ficticia.** La API de desarrollo escucha en 127.0.0.1. No se debe exponer mediante un túnel, un proxy ni un servidor público.
+La ruta principal del dominio de QA es multiusuario. La demo pública en `/demo` y el servidor local son independientes. Solo se admiten datos ficticios en esta etapa.
 
-La demo pública de QA admite visitas sin autenticación. El contenedor final incluye únicamente el servidor estático y el HTML de demostración. Solo acepta GET y HEAD en la raíz. La política de contenido limita los scripts y estilos a los generados en la compilación y bloquea el uso en marcos. Se solicita a los buscadores que excluyan la página. Cualquier persona con la URL puede ver los perfiles ficticios y simular sus acciones en su propio navegador.
+## Piloto compartido
 
-## Controles implementados
+- El navegador envía solicitudes POST JSON al origen configurado. La pasarela exige ese origen, limita el tamaño de la solicitud y restringe los intentos por dirección de correo y por instancia. Este último control es complementario y no sustituye un límite distribuido. El registro de la aplicación viene cerrado. Esto no desactiva las altas en el servicio de Auth. Configura los límites de registro también en el proveedor antes de abrir el piloto a más personas.
+- Las sesiones de Supabase se transportan en cookies de host con Secure, HttpOnly y SameSite=Strict. La aplicación no entrega tokens en JSON ni guarda contraseñas en la base de negocio. El contenedor usa una clave publicable y la sesión del usuario. Nunca necesita la clave de servicio.
+- Las tablas de `atempo_private` tienen RLS activado y no conceden acceso directo a los roles de la API. Las funciones públicas delegan en funciones privadas con ruta de búsqueda fija. Las reglas se aplican en PostgreSQL incluso si se llama directamente a la API de datos.
+- El rol se resuelve con `auth.uid()`. La aplicación solo da de alta clientes o prestadores. Estos requieren aprobación manual. No se deduce acceso administrativo del correo. No se confía en el rol que declare el navegador.
+- Las reservas pendientes ocultan al cliente ante prestadores. Solo las partes asignadas ven el número de contacto mientras hay una reserva aceptada. Administración puede ver los perfiles y reservas. Una calificación puede aparecer en el perfil del prestador sin identificar al autor. Evita información privada en comentarios.
+- La base valida el precio y la disponibilidad, registra la comisión al reservar, bloquea la fila al asignar y aplica índices únicos por horario. Los avisos internos y el cambio de estado se escriben en la misma transacción. La campana no envía correos.
+
+## Demostración y desarrollo local
+
+`npm start` sirve SQLite en la interfaz local. El selector permite suplantar perfiles ficticios. No publiques esta API mediante un túnel, proxy o servidor público. El contenedor de QA no distribuye la API de SQLite ni su base.
 
 - `server/http.mjs` limita los archivos servidos, el tamaño de las solicitudes y los orígenes admitidos. Las escrituras usan JSON y exigen el origen local exacto. La política de contenido limita recursos a la aplicación. No se solicitan permisos de cámara, micrófono ni ubicación.
 - `server/actions.mjs` comprueba el rol indicado, las relaciones con cada reserva, la edad del prestador, su aprobación, los precios de catálogo y los estados permitidos. El cliente no define la comisión.
@@ -14,12 +23,11 @@ La demo pública de QA admite visitas sin autenticación. El contenedor final in
 
 ## Antes de atender a personas reales
 
-| Prioridad | Límite observado | Criterio para el piloto |
+| Prioridad | Límite observado | Criterio para producción |
 | --- | --- | --- |
-| Bloqueante | El selector controla el identificador de usuario y la API devuelve el estado completo para cambiar de perfil. | Eliminar el selector y el reinicio de demostración. Autenticar, derivar el usuario de la sesión en el servidor y devolver solo los datos autorizados por operación. Comprobar aislamiento entre cuentas. |
 | Bloqueante | Las versiones local y portátil conservan los datos de prueba en el equipo. El almacenamiento del navegador se puede modificar. | Acordar qué datos son necesarios, cuándo se eliminan, quién accede y cómo se respaldan. No importar registros del prototipo. |
 | Bloqueante | Pagos, verificaciones, avisos y transferencias son simulaciones. | Integrar verificación de identidad, pagos alojados por un proveedor y mensajería transaccional. Verificar eventos del proveedor, conciliación, reintentos e idempotencia antes de procesar dinero. |
-| Alta | No hay controles operacionales de un sistema público. | Preparar HTTPS, sesiones seguras, límites de uso, gestión de secretos, auditoría, monitoreo, recuperación y revisión de dependencias. Validar accesibilidad y compatibilidad en equipos reales. |
+| Alta | Faltan controles operacionales para abrir el registro al público. | Validar correo, recuperación de cuenta, MFA administrativo, límites compartidos, auditoría, monitoreo, respaldo y restauración. Validar accesibilidad y compatibilidad en equipos reales. |
 
 La aprobación en *Personas* solo cambia el estado de la cuenta de prueba. No certifica la identidad ni comprueba documentos. El sistema no constituye una auditoría de seguridad ni una validación de cumplimiento.
 

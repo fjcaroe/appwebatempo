@@ -47,7 +47,7 @@ async function input(req) {
 }
 
 // Cada solicitud se ejecuta como su usuario. Nunca se utiliza una clave de servicio.
-function createApi({url,key,origin,request=fetch}){
+function createApi({url,key,origin,request=fetch,signupOpen=false}){
   if(!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url)
      || !/^sb_publishable_[a-zA-Z0-9_-]{12,}$/.test(key)
      || !/^https:\/\/[a-z0-9.-]+$/.test(origin)) throw Error('Configuración incompleta de Atempo.')
@@ -88,6 +88,7 @@ function createApi({url,key,origin,request=fetch}){
       if(access)await supabase('/auth/v1/logout?scope=local',{},access).catch(()=>null)
       return json(res,200,{ok:true})
     }
+    if(name==='signup' && !signupOpen)return fail(res,403,'El piloto funciona por invitación. Solicita una cuenta al equipo de Atempo.')
     if(name==='login'||name==='signup'){
       const email=typeof body.email==='string'?body.email.trim().toLowerCase():''
       const password=body.password
@@ -114,6 +115,18 @@ function createApi({url,key,origin,request=fetch}){
     }
     if(!access&&!refresh)return fail(res,401,denied)
     if(name==='action' && (!actions.has(body.type)||Object.hasOwn(body,'actorId')))return fail(res,400,'Acción no permitida.')
+    const expected = req.headers['x-atempo-profile']
+    function checkProfile() {
+      // Detecta un cambio de cuenta entre pestañas antes de enviar la acción.
+      // La autorización real siempre la hace PostgreSQL mediante auth.uid().
+      if (name !== 'action' || !expected) return true
+      try {
+        const claims = JSON.parse(Buffer.from(access.split('.')[1], 'base64url').toString('utf8'))
+        return claims.sub === expected
+      } catch { return false }
+    }
+    const switched = () => fail(res,409,'Cambiaste de cuenta. Actualiza la página antes de continuar.')
+    if (access && !checkProfile()) return switched()
     const call=()=>name==='state'
       ?supabase('/rest/v1/rpc/atempo_state',{},access)
       :supabase('/rest/v1/rpc/atempo_act',{payload:body},access)
@@ -124,6 +137,7 @@ function createApi({url,key,origin,request=fetch}){
       if(fresh.ok && fresh.data?.access_token && fresh.data?.refresh_token){
         session(res,fresh.data)
         access=fresh.data.access_token
+        if (!checkProfile()) return switched()
         result=await call()
       }
     }
@@ -153,7 +167,13 @@ export function createPreview(config) {
     for(const [path,name,mime] of [
       ['/','index.html','text/html; charset=utf-8'],['/main.js','pilot.js','text/javascript; charset=utf-8'],
       ['/main.css','pilot.css','text/css; charset=utf-8'],['/geist.woff2','geist.woff2','font/woff2'],['/mark.svg','mark.svg','image/svg+xml']
-    ]) files.set(path,[file(name),mime])
+    ]) {
+      let data = file(name)
+      if(path==='/' && config.signupOpen) {
+        data = Buffer.from(data.toString('utf8').replace('<head>','<head><meta name="atempo-signup" content="open">'))
+      }
+      files.set(path,[data,mime])
+    }
   }
   return createServer({requestTimeout:15000,headersTimeout:10000},async(req,res)=>{
     const path=req.url.split('?',1)[0]
@@ -174,7 +194,8 @@ if(import.meta.main ?? (process.argv[1] === fileURLToPath(import.meta.url))){
   const port=Number(process.env.PORT??8080)
   if(!Number.isInteger(port)||port<1||port>65535)throw Error('PORT inválido.')
   const {SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:key,ATEMPO_ORIGIN:origin}=process.env
-  const server=createPreview(url||key||origin?{url,key,origin}:undefined)
+  const signupOpen = process.env.ATEMPO_SIGNUP === 'open'
+  const server=createPreview(url||key||origin?{url,key,origin,signupOpen}:undefined)
   process.once('SIGTERM',()=>server.close())
   process.once('SIGINT',()=>server.close())
   server.listen(port,'0.0.0.0',()=>console.log('Atempo listo en el puerto '+port))

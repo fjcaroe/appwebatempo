@@ -2,9 +2,11 @@
 
 Agenda web para solicitar un servicio de precio fijo y asignarlo al primer prestador verificado que acepte. Incluye vistas de cliente, prestador y administración para presentar el flujo completo en una reunión.
 
-**Solo demostración.** Todos los perfiles son intercambiables. Usa datos ficticios. No ingreses datos bancarios ni documentos de identidad.
+**[Piloto con cuenta](https://atempo-qa.stepsapp.cl/)** · **[Demo sin cuenta](https://atempo-qa.stepsapp.cl/demo)**
 
-## Cómo abrirla
+El piloto comparte una agenda persistente en PostgreSQL. Las reservas, los avisos y los cambios de estado se guardan de verdad. Usa información ficticia. Evita documentos de identidad, datos bancarios y teléfonos de terceros. El pago, el reembolso y la transferencia son simulaciones.
+
+## Cómo abrir la demo en local
 
 Con Node.js 24 y npm, ejecuta estos comandos desde la raíz del proyecto.
 
@@ -23,25 +25,42 @@ Abre [Atempo en este equipo](http://127.0.0.1:4173/). El servidor escucha única
 
 Las versiones son independientes. El archivo portátil se genera con datos sintéticos y nunca incorpora la base local. La fecha de la muestra se actualiza al abrir una copia nueva o restaurar la demo.
 
-## QA en Cloud Run
+## Piloto con cuenta en Cloud Run
 
-La dirección de la demo es [atempo-qa.stepsapp.cl](https://atempo-qa.stepsapp.cl/). El [enlace directo de Cloud Run](https://atempo-qa-438967441895.us-central1.run.app/) sirve la misma aplicación. Los navegadores guardan los datos por separado para cada dirección.
+1. En una base nueva de Supabase, ejecuta una vez [la migración inicial](supabase/migrations/001_atempo.sql) completa en SQL Editor como propietario. No la repitas en una base inicializada. [La prueba SQL](supabase/tests/pilot.sql) crea identidades ficticias dentro de una transacción que revierte al terminar. Puede quedar un salto de numeración.
+2. Configura el servicio con `ATEMPO_ORIGIN` (la URL HTTPS canónica sin barra final), `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY`. Utiliza solo la clave publicable. Sin las tres variables el servidor solo ofrece la demo si todas están ausentes. Una configuración parcial impide el arranque.
+3. Para altas controladas de prueba, en **Authentication → Users → Add user → Create new user**, crea una identidad sintética exclusiva de QA con contraseña aleatoria y confirmación manual. Entrega las credenciales por un canal privado. Antes de abrir el registro, conecta SMTP, ajusta Site URL al dominio del piloto y prueba la confirmación y recuperación con cuentas autorizadas. El correo predeterminado de Supabase se limita al equipo del proyecto. La portada y la ruta pública de registro de la aplicación se habilitan juntas solo con `ATEMPO_SIGNUP=open`. Este ajuste de la aplicación es independiente de las opciones de Supabase Auth.
+4. Inicia sesión en el dominio del piloto. Completa el perfil de cliente o prestador. Para comparar las dos cuentas usa dos perfiles de navegador distintos. Las pestañas normales comparten sesión. Los cambios se consultan al volver a la ventana y cada 15 segundos mientras está visible.
+5. Para habilitar la primera cuenta de administración, confirma personalmente quién la controla. Crea un cliente exclusivo sin reservas y copia su UUID desde Authentication. Ejecuta la siguiente consulta en SQL Editor después de sustituir el marcador. Verifica que haya devuelto exactamente una fila y vuelve a entrar.
 
-El contenedor publica la versión portátil. Cada navegador guarda su propio recorrido. Para mostrar una reserva a ambos lados, cambia de perfil en la misma pestaña. Usa siempre datos ficticios.
-
-Con las dependencias instaladas y una sesión activa de Google Cloud CLI, ejecuta desde la raíz del repositorio el siguiente comando. En Windows, `gcloud.cmd` debe estar en el `PATH`.
-
-```sh
-npm run deploy:qa
+```sql
+update atempo_private.profiles as p
+set role='admin', verified=true
+where p.id='<UUID verificado>'::uuid and p.role='client'
+  and not exists (select 1 from atempo_private.bookings where "clientId"=p.id)
+returning id, role;
 ```
 
-El comando compila y ejecuta las pruebas. Si pasan, publica una revisión de acceso público de `atempo-qa` en `stepsconsulting`, región `us-central1`, con la cuenta de servicio de QA. Puedes revisar los archivos que se enviarán con `gcloud meta list-files-for-upload .` antes de publicar.
+La administración aprueba a cada prestador desde **Personas**. El cliente solicita un servicio y un prestador habilitado lo acepta. La bandeja oculta el contacto hasta la asignación. El cliente puede ver el aviso en la campana y cancelar. La finalización está disponible al terminar el bloque en hora chilena. Solo la demo permite anticiparla.
 
-La identidad del contenedor no necesita roles de proyecto para servir el HTML. Para publicar desde tu equipo usa tu sesión personal de `gcloud auth login`. Mantén las credenciales de Google fuera del repositorio y de la imagen. El mapeo del dominio se conserva al actualizar el mismo servicio.
+### Publicación de cambios
 
-Comprueba que la URL HTTPS devuelva 200 en `/` y 404 en `/api/state`. El servidor de QA se puede probar en local con `node deploy/server.mjs` tras compilar. El puerto predeterminado es 8080.
+Desde una copia limpia, con Node 24 o posterior, instala las dependencias y ejecuta `npm test`. Revisa `gcloud meta list-files-for-upload .`. La configuración de QA se conserva al actualizar el servicio existente. Para validar una revisión sin dirigirle tráfico ejecuta lo siguiente.
 
-## Demostración de tres minutos
+```sh
+gcloud run deploy atempo-qa --source=. --region=us-central1 --project=stepsconsulting --no-traffic --tag=pilot
+```
+
+Usa la URL etiquetada para verificar GET / y /demo (200), GET /api/state (404) y POST /pilot/state con JSON vacío, origen canónico y sin cookies (401). Consulta la revisión anterior y la candidata antes de cambiar el tráfico. Reemplaza el marcador por el identificador de revisión comprobado.
+
+```sh
+gcloud run services describe atempo-qa --region=us-central1 --project=stepsconsulting --format="yaml(status.traffic,status.latestReadyRevisionName)"
+gcloud run services update-traffic atempo-qa --region=us-central1 --project=stepsconsulting --to-revisions=REVISION=100
+```
+
+Para volver atrás, dirige el 100 % a la revisión anterior. El cambio de tráfico conserva PostgreSQL. Revisa la compatibilidad del esquema antes de cada actualización. Mantén las credenciales de Google fuera de Git y de las imágenes.
+
+## Demostración de tres minutos en /demo
 
 1. **Cliente.** Entra como Valentina Rojas. Elige Asistencia personal en Providencia para mañana a las 10:00. Cambia de comuna o elige un horario desde las 17:00 para mostrar cómo cambia el comprobante.
 2. **Pago.** Vuelve a las 10:00. Pulsa *Continuar al pago*, elige crédito o débito y confirma la simulación de $24.990. Identifica el número de solicitud.
@@ -62,11 +81,11 @@ Para mostrar el alta de un prestador, elige *Crear cuenta*. Un perfil pendiente 
 
 ## Desarrollo
 
-React 19 y TypeScript componen la interfaz. La API usa Node.js y SQLite. El empaquetado con esbuild genera la web y la copia de una sola página. La fuente Geist se sirve desde el proyecto y el paisaje de Santiago se dibuja en SVG.
+React 19 y TypeScript componen la interfaz. Cloud Run usa Node.js con Supabase Auth y PostgreSQL. La API local usa SQLite. El empaquetado con esbuild genera la web y la copia de una sola página. La fuente Geist se sirve desde el proyecto y el paisaje de Santiago se dibuja en SVG.
 
 - `src/Reserve.tsx`, `src/Santiago.tsx`, `src/Bookings.tsx` y `src/Admin.tsx` implementan las vistas.
 - `src/types.ts` define el contrato. `src/offline.ts` implementa la variante portátil para una pestaña.
 - `server/actions.mjs`, `server/store.mjs` y `server/schema.sql` contienen las reglas, las transacciones y las restricciones de persistencia.
 - `npm test` comprueba tipos, compila y ejecuta las pruebas de API, persistencia e interacción con React mediante jsdom. Estas últimas no comprueban la apariencia en un navegador real.
 
-Para el piloto multiusuario recomiendo conservar React y la API modular, pasar a PostgreSQL, separar los datos por sesión y reemplazar las simulaciones por integraciones con proveedores. Consulta los [límites de seguridad](SECURITY.md) antes de preparar un entorno compartido.
+`deploy/server.mjs` sirve la interfaz, administra las cookies y llama las funciones SQL con la identidad del usuario. Consulta los [límites de seguridad](SECURITY.md) antes de ampliar el piloto.
