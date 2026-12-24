@@ -50,6 +50,9 @@ export interface Notice {
   read: boolean
 }
 export interface State {
+  /** Presente únicamente cuando el servidor asigna la identidad de la sesión. */
+  actorId?: string
+  reviews?: { id: string; providerId: string; rating: number; comment: string; completedAt: string }[]
   users: User[]
   services: Service[]
   areas: Area[]

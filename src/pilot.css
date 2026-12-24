@@ -1,0 +1,384 @@
+.pilot-access {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 100vh;
+  min-height: 100dvh;
+  color: var(--ink);
+  background: white;
+  --pilot-gray: #58627a;
+}
+
+.pilot-city {
+  --sky: #bccffd;
+  --gutter: clamp(34px, 5.3vw, 112px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(172deg, #f0f4ff 3%, #dbe5ff 62%, var(--sky));
+}
+.pilot-city.pilot-sunset {
+  --sky: #9e9deb;
+  background: linear-gradient(172deg, #f5f2ff 3%, #dad9ff 62%, var(--sky));
+}
+.pilot-mast,
+.pilot-brand,
+.pilot-clock {
+  display: flex;
+  align-items: center;
+}
+.pilot-mast {
+  padding: clamp(32px, 6vh, 66px) var(--gutter) 0;
+  gap: 18px;
+  justify-content: space-between;
+}
+.pilot-brand {
+  gap: 8px;
+  font-size: 27px;
+  line-height: 1;
+  letter-spacing: -.057em;
+  font-weight: 740;
+}
+.pilot-clock {
+  gap: 9px;
+  color: #353c62;
+  font-size: 13px;
+  font-weight: 520;
+}
+.pilot-clock time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  border-left: 1px solid #343e6a40;
+  padding-left: 9px;
+}
+.pilot-story {
+  flex: 1;
+  padding: clamp(40px, 8vh, 104px) var(--gutter) 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.pilot-headline {
+  font-size: clamp(48px, 5.3vw, 100px);
+  line-height: 1.03;
+  font-weight: 620;
+  letter-spacing: -.068em;
+}
+.pilot-headline em {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  letter-spacing: -.054em;
+  color: #3537ac;
+  font-size: 1.09em;
+}
+.pilot-intro {
+  max-width: 36ch;
+  color: #313956;
+  font-size: clamp(16px, 1.24vw, 23px);
+  line-height: 1.53;
+  margin: 24px 0 0;
+}
+.pilot-city::after {
+  content: '';
+  order: 1;
+  height: clamp(52px, 10vh, 135px);
+  background: linear-gradient(transparent, var(--sky));
+}
+.pilot-city .panorama {
+  display: block;
+  width: 100%;
+  order: 2;
+  flex: none;
+  height: auto;
+  background: var(--sky);
+}
+
+.pilot-side {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 50px clamp(36px, 5vw, 100px);
+}
+.pilot-content {
+  width: min(100%, 399px);
+  min-width: 0;
+}
+.pilot-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #4843bb;
+  font-size: 11.5px;
+  font-weight: 680;
+  letter-spacing: .105em;
+  text-transform: uppercase;
+}
+.pilot-label::before {
+  content: '';
+  width: 26px;
+  height: 2px;
+  background: currentColor;
+}
+.pilot-content h1 {
+  font-size: clamp(30px, 2.7vw, 44px);
+  letter-spacing: -.053em;
+  font-weight: 655;
+  margin: 12px 0 7px;
+}
+.pilot-alternate,
+.pilot-identity {
+  font-size: 15px;
+  color: var(--pilot-gray);
+}
+.pilot-identity {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.pilot-switch {
+  color: #4242d9;
+  font-weight: 610;
+  padding-block: 5px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: transparent;
+}
+.pilot-switch:hover {
+  text-decoration-color: currentColor;
+}
+.pilot-content > .pilot-switch {
+  display: block;
+  margin: 12px auto 0;
+  padding: 9px;
+  font-size: 14px;
+}
+.pilot-content form {
+  margin-top: 27px;
+  display: grid;
+  gap: 19px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pilot-content label,
+.pilot-content legend {
+  display: block;
+  font-size: 14px;
+  font-weight: 575;
+}
+.pilot-content input:not([type='radio']) {
+  display: block;
+  margin-top: 7px;
+  width: 100%;
+  min-width: 0;
+  min-height: 49px;
+  border: 1px solid #c8cede;
+  border-radius: 10px;
+  background: white;
+  padding: 11px 14px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 430;
+  appearance: none;
+}
+.pilot-content input:focus {
+  border-color: var(--blue);
+}
+.pilot-content input::placeholder {
+  color: #747c90;
+}
+.pilot-content input:disabled {
+  background: #f5f5fb;
+}
+.pilot-password {
+  position: relative;
+}
+.pilot-content .pilot-password input:not([type='radio']) {
+  padding-right: 54px;
+}
+.pilot-password button {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  color: var(--pilot-gray);
+}
+.pilot-password button:hover {
+  background: var(--tint);
+  color: var(--blue);
+}
+.pilot-next,
+.pilot-demo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 50px;
+  border-radius: 10px;
+  padding: 11px 15px;
+}
+.pilot-next {
+  background: var(--blue);
+  color: white;
+  margin-top: 4px;
+}
+.pilot-next:hover:not(:disabled) {
+  background: #3333c9;
+}
+.pilot-content button:disabled {
+  opacity: .63;
+}
+.pilot-demo {
+  margin-top: 13px;
+  border: 1px solid var(--line);
+  transition: background-color .18s;
+  color: #3d40b0;
+  text-align: center;
+}
+.pilot-demo:hover {
+  background: var(--tint);
+}
+.pilot-note,
+.pilot-hint {
+  color: var(--pilot-gray);
+  font-size: 13px;
+  font-weight: 415;
+  line-height: 1.5;
+}
+.pilot-note {
+  margin-top: 25px;
+  padding-top: 17px;
+  border-top: 1px solid var(--line);
+}
+.pilot-hint {
+  margin-top: 8px;
+}
+.pilot-content fieldset,
+.pilot-content legend {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: none;
+}
+.pilot-roles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 7px;
+}
+.pilot-roles label {
+  position: relative;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  gap: 7px;
+  border: 1px solid #c8cede;
+  border-radius: 10px;
+}
+.pilot-roles label.selected {
+  color: #3c39b6;
+  border-color: var(--blue);
+  background: var(--tint);
+}
+.pilot-roles label:focus-within {
+  outline: 3px solid #9999f3;
+  outline-offset: 2px;
+}
+.pilot-roles input {
+  position: absolute;
+  margin: 0;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+.pilot-error {
+  font-size: 14px;
+  line-height: 1.5;
+  background: #fff2f1;
+  color: #9c273a;
+  border-radius: 10px;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 790px) {
+  .pilot-access {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .pilot-city {
+    --gutter: clamp(22px, 6vw, 48px);
+  }
+  .pilot-mast {
+    padding-top: max(18px, env(safe-area-inset-top));
+    padding-bottom: 6px;
+  }
+  .pilot-brand {
+    font-size: 23px;
+    gap: 5px;
+  }
+  .pilot-brand img {
+    width: 29px;
+    height: auto;
+  }
+  .pilot-clock {
+    font-size: 12px;
+  }
+  .pilot-city::after {
+    height: 20px;
+  }
+  .pilot-city .panorama {
+    height: 30vw;
+  }
+  .pilot-story {
+    display: none;
+  }
+  .pilot-side {
+    padding: 28px clamp(20px, 6vw, 40px) max(28px, env(safe-area-inset-bottom));
+    align-items: start;
+  }
+  .pilot-content h1 {
+    margin: 8px 0 2px;
+  }
+  .pilot-content form {
+    margin-top: 18px;
+    gap: 16px;
+  }
+  .pilot-switch {
+    padding-block: 9px;
+  }
+  .pilot-note {
+    margin-top: 17px;
+    padding-top: 13px;
+  }
+}
+
+@media (max-height: 720px) and (max-width: 790px) {
+  .pilot-city .panorama {
+    height: 27vw;
+  }
+  .pilot-side {
+    padding-top: 19px;
+  }
+  .pilot-city::after {
+    height: 10px;
+  }
+  .pilot-content form {
+    gap: 12px;
+    margin-top: 14px;
+  }
+  .pilot-next,
+  .pilot-demo {
+    min-height: 46px;
+  }
+}

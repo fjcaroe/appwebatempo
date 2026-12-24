@@ -2,43 +2,180 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 
-// Solo se lee el HTML generado, nunca una ruta proporcionada por el visitante.
-export function createPreview() {
-  const html = readFileSync(new URL('../dist/Atempo.html', import.meta.url))
-  const policy = html.toString('utf8').match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1]
-  if (!policy || !policy.includes("default-src 'none'") || !policy.includes("script-src 'sha256-")) {
-    throw new Error('No se encontró la política de contenido de la demo. Ejecuta npm run build.')
+const security = {
+  'Cache-Control': 'private, no-store',
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Robots-Tag': 'noindex, nofollow, noarchive',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Strict-Transport-Security': 'max-age=2592000',
+  'Content-Security-Policy': "default-src 'none'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:",
+}
+
+const apiNames = new Set(['login','signup','logout','state','action'])
+const actions = new Set(['register','book','cancel','accept','complete','rate','read','fee','service','area','payout','verify'])
+const json = (res,status,body) => {
+  const data = Buffer.from(JSON.stringify(body))
+  res.writeHead(status,{...security,'Content-Type':'application/json; charset=utf-8','Content-Length':data.length}).end(data)
+}
+const fail = (res,status,error) => json(res,status,{error})
+const cookie = (k,v,age) => '__Host-atempo-' + k + '=' + v + '; Max-Age=' + age + '; Path=/; Secure; HttpOnly; SameSite=Strict'
+function session(res,user) {
+  res.setHeader('Set-Cookie', [
+    cookie('access',user?.access_token ?? '',user ? Math.max(1,Number(user.expires_in || 3600)-60) : 0),
+    cookie('refresh',user?.refresh_token ?? '',user ? 604800 : 0),
+  ])
+}
+function cookieValue(req,key) {
+  const target='__Host-atempo-'+key+'='
+  const value=(req.headers.cookie||'').split(/; */).find(c=>c.startsWith(target))?.slice(target.length)
+  return value && /^[A-Za-z0-9._~-]{1,6400}$/.test(value) ? value : ''
+}
+const denied = 'Tu sesión terminó. Vuelve a ingresar.'
+async function input(req) {
+  let size=0
+  const chunks=[]
+  for await(const chunk of req) {
+    size+=chunk.length
+    if(size>16384) throw new RangeError()
+    chunks.push(chunk)
   }
-  const headers = {
-    'Cache-Control': 'no-store',
-    'Content-Security-Policy': policy + "; frame-ancestors 'none'",
-    'X-Frame-Options': 'DENY',
-    'X-Content-Type-Options': 'nosniff',
-    'X-Robots-Tag': 'noindex, nofollow, noarchive',
-    'Referrer-Policy': 'no-referrer',
-    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
-    'Cross-Origin-Resource-Policy': 'same-origin',
-    'Cross-Origin-Opener-Policy': 'same-origin',
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
+
+// Cada solicitud se ejecuta como su usuario. Nunca se utiliza una clave de servicio.
+function createApi({url,key,origin,request=fetch}){
+  if(!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url)
+     || !/^sb_publishable_[a-zA-Z0-9_-]{12,}$/.test(key)
+     || !/^https:\/\/[a-z0-9.-]+$/.test(origin)) throw Error('Configuración incompleta de Atempo.')
+  async function supabase(path,payload,access=''){
+    const reply=await request(url+path,{
+      method:payload===undefined?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+      headers:{apikey:key,'Content-Type':'application/json',...(access ? {Authorization:'Bearer '+access} : {})},
+      body:payload===undefined ? undefined : JSON.stringify(payload)
+    })
+    const data=await reply.json().catch(()=>null)
+    return {ok:reply.ok,status:reply.status,data}
   }
-  return createServer({ requestTimeout: 15000, headersTimeout: 10000 }, (req, res) => {
-    if (req.url.split('?', 1)[0] !== '/') {
-      res.writeHead(404, headers).end()
+  // Límite adicional por instancia para la pasarela de acceso.
+  const attempts=new Map()
+  function withinLimit(email) {
+    const now=Date.now()
+    if(attempts.size>2000) {
+      for(const [id,r] of attempts) if(now>=r.until) attempts.delete(id)
+      if(attempts.size>2000 && !attempts.has(email)) return false
+    }
+    let r=attempts.get(email)
+    if(!r || now>=r.until) attempts.set(email,r={count:0,until:now+60000})
+    return ++r.count<=8
+  }
+  return async(req,res,name)=>{
+    if(req.method!=='POST')return fail(res,405,'Usa POST.')
+    if(req.headers.origin!==origin || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))
+      return fail(res,403,'Abre Atempo en su dirección oficial.')
+    if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return fail(res,415,'Se requiere JSON.')
+    if(Number(req.headers['content-length'])>16384)return fail(res,413,'Solicitud demasiado grande.')
+    let body
+    try {body=await input(req)}catch(err){return fail(res,err instanceof RangeError?413:400,'Revisa la solicitud.')}
+    if(!body||typeof body!=='object'||Array.isArray(body))return fail(res,400,'Revisa la solicitud.')
+    let access=cookieValue(req,'access')
+    const refresh=cookieValue(req,'refresh')
+    if(name==='logout'){
+      session(res,null)
+      if(access)await supabase('/auth/v1/logout?scope=local',{},access).catch(()=>null)
+      return json(res,200,{ok:true})
+    }
+    if(name==='login'||name==='signup'){
+      const email=typeof body.email==='string'?body.email.trim().toLowerCase():''
+      const password=body.password
+      if(email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||typeof password!=='string'||!password||password.length>256)
+        return fail(res,400,'Revisa tu correo y contraseña.')
+      const signup=name==='signup'
+      if(signup&&password.length<10)return fail(res,400,'La contraseña debe tener al menos 10 caracteres.')
+      if(!withinLimit(email))return fail(res,429,'Espera un minuto antes de volver a intentar.')
+      const result=await supabase(signup?'/auth/v1/signup':'/auth/v1/token?grant_type=password',{email,password})
+      if(!result.ok){
+        if(result.status===429)return fail(res,429,'Demasiados intentos. Prueba de nuevo más tarde.')
+        if(result.data?.error_code==='email_address_not_authorized')return fail(res,403,'El registro del piloto requiere invitación. Solicita acceso al equipo de Atempo.')
+        if(result.data?.error_code==='email_not_confirmed')return fail(res,403,'Confirma tu correo antes de entrar.')
+        if(result.data?.error_code==='weak_password')return fail(res,400,'Usa una contraseña más segura.')
+        if(result.status>=500)return fail(res,503,'No fue posible acceder al servicio de cuentas. Intenta de nuevo o explora la demo.')
+        return fail(res,400,signup?'No se pudo crear la cuenta. Si ya estás registrado, inicia sesión.':'Revisa tu correo y contraseña.')
+      }
+      if(!result.data?.access_token||!result.data?.refresh_token){
+        if(signup&&result.data?.id)return json(res,200,{confirmation:true})
+        return fail(res,502,'No pudimos iniciar la sesión.')
+      }
+      session(res,result.data)
+      return json(res,200,{ok:true})
+    }
+    if(!access&&!refresh)return fail(res,401,denied)
+    if(name==='action' && (!actions.has(body.type)||Object.hasOwn(body,'actorId')))return fail(res,400,'Acción no permitida.')
+    const call=()=>name==='state'
+      ?supabase('/rest/v1/rpc/atempo_state',{},access)
+      :supabase('/rest/v1/rpc/atempo_act',{payload:body},access)
+    let result=access?await call():{status:401}
+    if(result.status===401 && refresh) {
+      const fresh=await supabase('/auth/v1/token?grant_type=refresh_token',{refresh_token:refresh})
+      if(fresh.status>=500 || fresh.status===429)return fail(res,503,'No pudimos renovar la sesión. Reintenta.')
+      if(fresh.ok && fresh.data?.access_token && fresh.data?.refresh_token){
+        session(res,fresh.data)
+        access=fresh.data.access_token
+        result=await call()
+      }
+    }
+    if(result.status===401){session(res,null);return fail(res,401,denied)}
+    if(!result.ok||!result.data){
+      if(result.data?.code==='P0001')return fail(res,409,String(result.data.message).slice(0,240))
+      return fail(res,503,'No pudimos sincronizar tu cuenta. Reintenta en unos instantes.')
+    }
+    if(name==='state'&&result.data.actorId===null){
+      const user=await supabase('/auth/v1/user',undefined,access)
+      if(!user.ok||!user.data?.email)return fail(res,401,denied)
+      return json(res,200,{actorId:null,email:user.data.email})
+    }
+    return json(res,200,result.data)
+  }
+}
+
+export function createPreview(config) {
+  const file=path=>readFileSync(new URL('../dist/'+path,import.meta.url))
+  const html=file('Atempo.html')
+  const policy=html.toString().match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1]
+  if(!policy?.includes("script-src 'sha256-")||!policy.includes("default-src 'none'"))throw Error('Demo sin política de contenido.')
+  const demo=[html,'text/html; charset=utf-8',policy+"; frame-ancestors 'none'"]
+  const files=new Map([['/demo',demo],['/demo/',demo],['/',demo]])
+  const api=config?createApi(config):null
+  if(api){
+    for(const [path,name,mime] of [
+      ['/','index.html','text/html; charset=utf-8'],['/main.js','pilot.js','text/javascript; charset=utf-8'],
+      ['/main.css','pilot.css','text/css; charset=utf-8'],['/geist.woff2','geist.woff2','font/woff2'],['/mark.svg','mark.svg','image/svg+xml']
+    ]) files.set(path,[file(name),mime])
+  }
+  return createServer({requestTimeout:15000,headersTimeout:10000},async(req,res)=>{
+    const path=req.url.split('?',1)[0]
+    if(api && path.startsWith('/pilot/') && apiNames.has(path.slice(7))){
+      try {return await api(req,res,path.slice(7))}
+      catch {if(!res.headersSent)return fail(res,503,'No pudimos conectar con Atempo. Inténtalo nuevamente.')}
       return
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { ...headers, Allow: 'GET, HEAD' }).end()
-      return
-    }
-    res.writeHead(200, { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': html.length })
-    res.end(req.method === 'HEAD' ? undefined : html)
+    if(!files.has(path))return res.writeHead(404,security).end()
+    if(!['GET','HEAD'].includes(req.method))return res.writeHead(405,{...security,Allow:'GET, HEAD'}).end()
+    const [data,mime,csp]=files.get(path)
+    res.writeHead(200,{...security,...(csp?{'Content-Security-Policy':csp}:{}),'Content-Type':mime,'Content-Length':data.length})
+    res.end(req.method==='HEAD'?undefined:data)
   })
 }
 
-if (import.meta.main ?? (process.argv[1] === fileURLToPath(import.meta.url))) {
-  const port = Number(process.env.PORT ?? 8080)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT debe estar entre 1 y 65535.')
-  const server = createPreview()
-  process.once('SIGTERM', () => server.close())
-  process.once('SIGINT', () => server.close())
-  server.listen(port, '0.0.0.0', () => console.log('Atempo QA disponible en el puerto ' + port))
+if(import.meta.main ?? (process.argv[1] === fileURLToPath(import.meta.url))){
+  const port=Number(process.env.PORT??8080)
+  if(!Number.isInteger(port)||port<1||port>65535)throw Error('PORT inválido.')
+  const {SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:key,ATEMPO_ORIGIN:origin}=process.env
+  const server=createPreview(url||key||origin?{url,key,origin}:undefined)
+  process.once('SIGTERM',()=>server.close())
+  process.once('SIGINT',()=>server.close())
+  server.listen(port,'0.0.0.0',()=>console.log('Atempo listo en el puerto '+port))
 }

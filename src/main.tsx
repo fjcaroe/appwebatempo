@@ -16,6 +16,7 @@ import {
   CreditCard,
   LayoutDashboard,
   Mail,
+  LogOut,
   RefreshCcw,
   RotateCcw,
   UserRound,
@@ -32,6 +33,7 @@ import Bookings from './Bookings'
 import { offlineState, offlineAction } from './offline'
 
 declare const PORTABLE: boolean
+declare const PILOT: boolean
 const memory = new Map<string, string>()
 function readSession(key: string) {
   try {
@@ -175,7 +177,7 @@ function Register({
   )
 }
 
-function Help() {
+function Help({ shared }: { shared: boolean }) {
   return (
     <div className="help">
       {[
@@ -192,7 +194,7 @@ function Help() {
         [
           ClipboardCheck,
           'Recibe la confirmación',
-          'El primero que acepte quedará asignado. Abre la campana para leer el correo y revisa Mis reservas para contactarlo o cancelar.',
+          'El primero que acepte quedará asignado. Abre la campana para leer el aviso y revisa Mis reservas para contactarlo o cancelar.',
         ],
         [
           BadgeCheck,
@@ -211,18 +213,25 @@ function Help() {
         </section>
       ))}
       <p className="demo-note">
-        Usa el selector de la barra superior para probar cada perfil. Los cobros, correos, transferencias
-        y verificaciones son simulados.
+        {shared
+          ? 'Piloto con agenda compartida. Usa datos ficticios. Los pagos y las liquidaciones son simulados.'
+          : 'Usa el selector de la barra superior para probar cada perfil. Los cobros, correos, transferencias y verificaciones son simulados.'}
       </p>
     </div>
   )
 }
 
-function App() {
-  const [state, setState] = useState<State>()
+interface Pilot {
+  initial: State
+  onLogout: () => void
+  expired: () => void
+}
+
+export function App({ pilot }: { pilot?: Pilot }) {
+  const [state, setState] = useState<State | undefined>(pilot?.initial)
   const [offline, setOffline] = useState(false)
   const [role, setRole] = useState<Role>(
-    () => roleList.find((r) => r === readSession('atempo.role')) ?? 'client',
+    () => pilot ? pilot.initial.users.find(u => u.id === pilot.initial.actorId)!.role : roleList.find((r) => r === readSession('atempo.role')) ?? 'client',
   )
   const [page, setPage] = useState(() =>
     Object.hasOwn(menus[role], location.hash.slice(1)) ? location.hash.slice(1) : firstPage(role),
@@ -234,13 +243,29 @@ function App() {
   const request = useRef(0)
   const [toast, setToast] = useState<{ text: string; error: boolean; key: number }>()
   const clearToast = useCallback(() => setToast(undefined), [])
-  const actor = state && findActor(state.users, role)
+  const actor = state && (pilot ? state.users.find(u => u.id === state.actorId) : findActor(state.users, role))
   const refresh = useCallback(async () => {
     if (pending.current) return
     const n = ++request.current
     try {
       let data: State
-      if (PORTABLE) data = await offlineState()
+      if (pilot) {
+        const res = await fetch('/pilot/state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+          signal: AbortSignal.timeout(15000),
+        })
+        if (n !== request.current) return
+        if (res.status === 401) return pilot.expired()
+        if (!res.ok) throw Error()
+        data = await res.json()
+        if (n !== request.current) return
+        if (data.actorId !== pilot.initial.actorId || data.users.find(u => u.id === data.actorId)?.role !== role) {
+          location.reload()
+          return
+        }
+      } else if (PORTABLE) data = await offlineState()
       else {
         const res = await fetch('/api/state', { signal: AbortSignal.timeout(8000) })
         if (!res.ok) throw Error()
@@ -253,21 +278,21 @@ function App() {
     } catch {
       if (n === request.current) setOffline(true)
     }
-  }, [])
+  }, [pilot, role])
   useEffect(() => {
-    void refresh()
+    if (!pilot) void refresh()
     const timer = setInterval(
       () => {
         if (!document.hidden) void refresh()
       },
-      PORTABLE ? 60000 : 5000,
+      pilot ? 15000 : PORTABLE ? 60000 : 5000,
     )
     window.addEventListener('focus', refresh)
     return () => {
       clearInterval(timer)
       window.removeEventListener('focus', refresh)
     }
-  }, [refresh])
+  }, [refresh, pilot])
   useEffect(() => {
     const navigate = () => {
       const to = location.hash.slice(1)
@@ -326,6 +351,7 @@ function App() {
     window.scrollTo(0, 0)
   }
   const select = (u: User) => {
+    if (pilot) return
     saveSession('atempo.role', u.role)
     saveSession('atempo.' + u.role, u.id)
     setRole(u.role)
@@ -351,18 +377,26 @@ function App() {
           return null
         }
       } else {
-        const res = await fetch('/api/action', {
+        const res = await fetch(pilot ? '/pilot/action' : '/api/action', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...action, actorId: actor.id }),
+          body: JSON.stringify(pilot ? action : { ...action, actorId: actor.id }),
           signal: AbortSignal.timeout(12000),
         })
+        if (pilot && res.status === 401) {
+          pilot.expired()
+          return null
+        }
         const result = await res.json()
         if (!res.ok) {
           setToast({ text: result.error || 'Revisa los datos.', error: true, key: Date.now() })
           return null
         }
         data = result
+      }
+      if (pilot && data.state.actorId !== actor.id) {
+        location.reload()
+        return null
       }
       setState(data.state)
       setOffline(false)
@@ -423,6 +457,11 @@ function App() {
             ))}
           </nav>
           <div className="top-actions">
+            {pilot ? (
+              <button className="role-button" onClick={refresh} disabled={busy} title="Actualizar agenda">
+                <RefreshCcw size={15} /> {roles[role]}
+              </button>
+            ) : (
             <div className="menu-wrap">
               <button
                 className="role-button"
@@ -461,6 +500,7 @@ function App() {
                 </div>
               )}
             </div>
+            )}
             <div className="bar-divider" />
             <button
               className="icon-btn bell"
@@ -493,6 +533,9 @@ function App() {
                     </span>
                   </div>
                   <hr />
+                  {pilot ? (
+                    <button disabled={busy} onClick={pilot.onLogout}><LogOut size={18} /> Cerrar sesión</button>
+                  ) : <>
                   <button onClick={() => setOverlay('people')}>
                     <UsersRound size={18} />
                     Cambiar de cuenta
@@ -501,11 +544,12 @@ function App() {
                     <UserRoundPlus size={18} />
                     Crear cuenta
                   </button>
+                  </>}
                   <button onClick={() => setOverlay('help')}>
                     <CircleHelp size={18} />
                     Cómo funciona
                   </button>
-                  {role === 'admin' && (
+                  {!pilot && role === 'admin' && (
                     <>
                       <hr />
                       <button onClick={() => setOverlay('reset')}>
@@ -541,16 +585,22 @@ function App() {
         )}
       </main>
       <footer className="wrap">
+        {pilot ? <>
+          <span>Atempo · Piloto compartido · Pagos simulados</span>
+          <button onClick={pilot.onLogout} disabled={busy}><LogOut size={15} />Cerrar sesión</button>
+        </> : <>
+        {location.pathname.startsWith('/demo') && <a href="/">Volver al piloto</a>}
         <span>Atempo · {PORTABLE && window.location.protocol === 'file:' ? 'Demo sin conexión' : 'Entorno de demostración'}</span>
         <button onClick={() => setOverlay('register')}>
           <UserRoundPlus size={15} />
           Crear cuenta
         </button>
+        </>}
       </footer>
       {overlay === 'notices' && (
         <Modal title="Notificaciones" onClose={() => setOverlay(null)}>
           <div className="notices">
-            <p>Vista previa de correos de prueba para {actor.email}</p>
+            <p>{pilot ? 'Actividad de tu agenda' : 'Vista previa de correos de prueba para ' + actor.email}</p>
             {!notices.length && (
               <div className="empty-mails">
                 <Mail size={30} />
@@ -584,7 +634,7 @@ function App() {
       )}
       {overlay === 'help' && (
         <Modal title="Cómo funciona Atempo" onClose={() => setOverlay(null)}>
-          <Help />
+          <Help shared={!!pilot} />
         </Modal>
       )}
       {overlay === 'people' && (
@@ -632,4 +682,4 @@ function App() {
     </>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+if (typeof PILOT === 'undefined' || !PILOT) createRoot(document.getElementById('root')!).render(<App />)

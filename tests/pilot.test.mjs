@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import test from 'node:test'
+import { createPreview } from '../deploy/server.mjs'
+
+const origin = 'https://atempo-qa.stepsapp.cl'
+const url = 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co'
+const key = 'sb_publishable_1234567890abcdefghij'
+const account = { id: 'b5dad5a0-7783-4045-9a20-89f42e659f3d', email: 'agenda@example.test' }
+const credentials = { email: account.email, password: 'PruebaLocal-2026!' }
+const access = 'fake-access-token-only-used-in-tests'
+const refresh = 'fake-refresh-token-only-used-in-tests'
+const state = {
+  actorId: account.id,
+  users: [{ ...account, role: 'client', name: 'Cliente de prueba', verified: true }],
+  areas: [], services: [], bookings: [], notices: [], reviews: [],
+  fee: 12, today: '2026-12-24', now: '12:00',
+}
+
+function assertPublic(body) {
+  for (const value of [access, refresh, key, credentials.password]) {
+    assert.equal(body.includes(value), false, 'La respuesta del navegador no debe contener claves ni sesiones')
+  }
+}
+
+async function pilot(t) {
+  const calls = []
+  // El único transporte HTTP real de estas pruebas es el servidor en loopback.
+  const request = async (target, opts) => {
+    const endpoint = new URL(target)
+    if (endpoint.origin !== url) throw new Error('Destino no previsto')
+    const path = endpoint.pathname + endpoint.search
+    const headers = new Headers(opts.headers)
+    calls.push({ path, headers, body: opts.body && JSON.parse(opts.body) })
+    if (path === '/auth/v1/token?grant_type=password') {
+      return Response.json({ access_token: access, refresh_token: refresh, expires_in: 3600, user: account })
+    }
+    if (path === '/rest/v1/rpc/atempo_state') return Response.json(state)
+    if (path === '/rest/v1/rpc/atempo_act') return Response.json({ state, id: 'AT-101' })
+    if (endpoint.pathname === '/auth/v1/logout') return new Response(null, { status: 204 })
+    return Response.json({ error: 'Ruta inesperada' }, { status: 404 })
+  }
+  const server = createPreview({ url, key, origin, request }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const base = 'http://127.0.0.1:' + server.address().port
+  const get = (path) => fetch(base + path, { redirect: 'error' })
+  const post = (path, body, cookie = '', source = origin) =>
+    fetch(base + path, {
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'Content-Type': 'application/json', Origin: source, Cookie: cookie },
+      body: JSON.stringify(body),
+    })
+
+  async function login() {
+    const res = await post('/pilot/login', credentials)
+    assert.equal(res.status, 200)
+    const json = await res.json()
+    assertPublic(JSON.stringify(json))
+    assert.deepEqual(json, { ok: true })
+    const session = res.headers.getSetCookie().filter((entry) => !/Max-Age=0\b/i.test(entry))
+    assert.ok(session.length > 0)
+    for (const entry of session) {
+      assert.match(entry, /;\s*HttpOnly\b/i)
+      assert.match(entry, /;\s*Secure\b/i)
+      assert.match(entry, /;\s*SameSite=Strict\b/i)
+    }
+    return session.map((entry) => entry.split(';')[0]).join('; ')
+  }
+  return { get, post, login, calls }
+}
+
+test('El piloto y la demo son independientes y no publican el servidor ni la base local', async (t) => {
+  const { get, post, calls } = await pilot(t)
+  const home = await get('/')
+  assert.equal(home.status, 200)
+  const html = await home.text()
+  assert.match(html, /src=["']\/main\.js["']/)
+  assert.doesNotMatch(html, /__ATEMPO_SEED__/)
+  assertPublic(html)
+  const js = await get('/main.js')
+  assert.equal(js.status, 200)
+  assertPublic(await js.text())
+  const demo = await get('/demo')
+  assert.equal(demo.status, 200)
+  const portable = await demo.text()
+  assert.match(portable, /__ATEMPO_SEED__/)
+  assertPublic(portable)
+  for (const path of ['/api/state', '/deploy/server.mjs', '/.env', '/data/atempo.sqlite',
+    '/server/actions.mjs', '/supabase/migrations/001_atempo.sql', '/package.json', '/main.js.map']) {
+    assert.equal((await get(path)).status, 404, path)
+  }
+  assert.equal((await post('/api/action', { type: 'reset' })).status, 404)
+  assert.equal(calls.length, 0)
+})
+
+test('La API exige una sesión y bloquea mutaciones desde otro origen', async (t) => {
+  const { post, login, calls } = await pilot(t)
+  assert.equal((await post('/pilot/state', {})).status, 401)
+  assert.equal((await post('/pilot/action', { type: 'read' })).status, 401)
+  assert.equal(calls.length, 0)
+  const cookie = await login()
+  const before = calls.length
+  const forbidden = await post('/pilot/action', { type: 'read' }, cookie, 'https://otro.example.test')
+  assert.equal(forbidden.status, 403)
+  assertPublic(await forbidden.text())
+  assert.equal(calls.length, before)
+})
+
+test('Las acciones no pueden suplantar al titular de la sesión ni reiniciar el piloto', async (t) => {
+  const { post, login, calls } = await pilot(t)
+  const cookie = await login()
+  const before = calls.length
+  for (const action of [{ type: 'read', actorId: 'otro' }, { type: 'reset' }]) {
+    const response = await post('/pilot/action', action, cookie)
+    assert.ok(response.status >= 400 && response.status < 500)
+    assertPublic(await response.text())
+  }
+  assert.equal(calls.length, before)
+})
+
+test('Inicio, lectura y escritura por RPC, cierre y eliminación de cookies sin tokens en JSON', async (t) => {
+  const { post, login, calls } = await pilot(t)
+  const cookie = await login()
+  assert.equal(calls[0].path, '/auth/v1/token?grant_type=password')
+  assert.equal(calls[0].body.email, credentials.email)
+  assert.equal(calls[0].body.password, credentials.password)
+  const result = await post('/pilot/state', {}, cookie)
+  assert.equal(result.status, 200)
+  const json = await result.json()
+  assertPublic(JSON.stringify(json))
+  assert.deepEqual(json, state)
+  const read = calls.at(-1)
+  assert.equal(read.path, '/rest/v1/rpc/atempo_state')
+  assert.equal(read.headers.get('authorization'), 'Bearer ' + access)
+  const action = { type: 'read' }
+  const changed = await post('/pilot/action', action, cookie)
+  assert.equal(changed.status, 200)
+  const saved = await changed.json()
+  assertPublic(JSON.stringify(saved))
+  assert.deepEqual(saved, { state, id: 'AT-101' })
+  const write = calls.at(-1)
+  assert.equal(write.path, '/rest/v1/rpc/atempo_act')
+  assert.equal(write.headers.get('authorization'), 'Bearer ' + access)
+  assert.deepEqual(write.body, { payload: action })
+  const logout = await post('/pilot/logout', {}, cookie)
+  assert.ok(logout.ok)
+  assertPublic(await logout.text())
+  const cleared = logout.headers.getSetCookie()
+  for (const pair of cookie.split('; ')) {
+    const name = pair.split('=')[0]
+    assert.ok(cleared.some((entry) =>
+      entry.startsWith(name + '=') && /Max-Age=0\b|Expires=Thu, 01 Jan 1970/i.test(entry)))
+  }
+})

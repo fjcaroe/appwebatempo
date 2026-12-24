@@ -13,10 +13,11 @@ const config = {
   minify: true,
   legalComments: 'eof',
   jsx: 'automatic',
-  define: { 'process.env.NODE_ENV': '"production"', PORTABLE: 'false' },
+  define: { 'process.env.NODE_ENV': '"production"', PORTABLE: 'false', PILOT: 'false' },
   logLevel: 'info',
 }
 await build(config)
+await build({ ...config, entryPoints: ['src/pilot.tsx'], define: { ...config.define, PILOT: 'true' } })
 
 // Archivo de presentación sin servidor, con la misma interfaz y una muestra reproducible.
 const portable = await build({

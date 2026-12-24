@@ -137,8 +137,13 @@ export default function Reserve({ state, actor, run, busy, onProvider, onHelp, v
     setDate(day)
     if (!time || taken(day, time)) setTime(hours.find((h) => !taken(day, h)) || '')
   }
+  const checkoutChanged = !!checkout && !!state.actorId && (
+    taken(checkout.date, checkout.time) ||
+    !services.some((s) => s.id === checkout.serviceId && s.price === checkout.price) ||
+    !areas.some((a) => a.id === checkout.areaId)
+  )
   async function confirm() {
-    if (!checkout) return
+    if (!checkout || checkoutChanged) return
     const res = await run({ ...checkout, card })
     if (res?.id) {
       setCheckout(null)
@@ -153,8 +158,12 @@ export default function Reserve({ state, actor, run, busy, onProvider, onHelp, v
     <div className="reserve">
       {!service || !area ? (
         <div className="panel rc-unavailable">
-          Por ahora no hay {service ? 'comunas' : 'servicios'} disponibles. Revisa la configuración desde
-          Administración.
+          <h1>Por ahora no hay {service ? 'comunas' : 'servicios'} disponibles</h1>
+          <p>
+            {state.actorId
+              ? 'Vuelve más tarde para consultar la disponibilidad.'
+              : 'Revisa la configuración desde Administración.'}
+          </p>
         </div>
       ) : (
         <div className="rc-layout">
@@ -271,7 +280,7 @@ export default function Reserve({ state, actor, run, busy, onProvider, onHelp, v
               </div>
               <div className="rc-perforation" aria-hidden="true" />
               <div className="rc-total">
-                <strong>Total a pagar</strong>
+                <strong>{state.actorId ? 'Total simulado' : 'Total a pagar'}</strong>
                 <span>
                   <b>{money(service.price)}</b> CLP
                 </span>
@@ -302,7 +311,7 @@ export default function Reserve({ state, actor, run, busy, onProvider, onHelp, v
         </div>
       )}
       {checkout && (
-        <Modal title="Confirma y paga" onClose={() => !busy && setCheckout(null)}>
+        <Modal title={state.actorId ? 'Confirma tu solicitud' : 'Confirma y paga'} onClose={() => !busy && setCheckout(null)}>
           <div className="checkout">
             <div className="pay-review">
               <strong>{state.services.find((s) => s.id === checkout.serviceId)?.name}</strong>
@@ -332,9 +341,20 @@ export default function Reserve({ state, actor, run, busy, onProvider, onHelp, v
               El primer prestador que acepte quedará asignado. Si se cancela la reserva, se simulará la
               devolución total.
             </p>
-            <button className="btn primary rc-next" onClick={confirm} disabled={busy}>
-              {busy ? 'Procesando…' : 'Simular pago de ' + money(checkout.price)}
-            </button>
+            {checkoutChanged ? (
+              <>
+                <p className="pay-note" role="alert">
+                  Cambió la tarifa o la disponibilidad. Revisa tu selección antes de continuar.
+                </p>
+                <button className="btn primary rc-next" onClick={() => setCheckout(null)} disabled={busy}>
+                  Revisar reserva
+                </button>
+              </>
+            ) : (
+              <button className="btn primary rc-next" onClick={confirm} disabled={busy}>
+                {busy ? 'Procesando…' : 'Simular pago de ' + money(checkout.price)}
+              </button>
+            )}
           </div>
         </Modal>
       )}
@@ -344,16 +364,19 @@ export default function Reserve({ state, actor, run, busy, onProvider, onHelp, v
             <CheckCircle2 size={50} />
             <strong>Reserva {receipt}</strong>
             <p>
-              El pago de prueba fue aprobado. Cuando un prestador acepte, verás la confirmación por
-              correo en la campana.
+              {state.actorId
+                ? 'Tu solicitud se guardó sin realizar ningún cargo. Cuando alguien la acepte, te avisaremos en la campana de Atempo.'
+                : 'El pago de prueba fue aprobado. Cuando un prestador acepte, verás la confirmación por correo en la campana.'}
             </p>
             <button className="btn primary" onClick={() => viewBooking(receipt)}>
               Ver mi reserva <ArrowRight size={17} />
             </button>
-            <button className="btn" onClick={onProvider}>
-              <ArrowRightLeft size={17} />
-              Cambiar a prestador
-            </button>
+            {!state.actorId && (
+              <button className="btn" onClick={onProvider}>
+                <ArrowRightLeft size={17} />
+                Cambiar a prestador
+              </button>
+            )}
           </div>
         </Modal>
       )}

@@ -138,6 +138,12 @@ function Overview({ state, run, busy, go }: ScreenProps) {
           </div>
         </div>
       </div>
+      {state.actorId && (
+        <p className="adm-row">
+          <CreditCard size={16} />
+          Los montos del piloto son simulados. No se realiza ningún cargo ni transferencia bancaria.
+        </p>
+      )}
       <div className="adm-metrics">
         {metrics.map(({ Icon, title, value, detail }) => (
           <div className="panel" key={title}>
@@ -180,7 +186,7 @@ function Overview({ state, run, busy, go }: ScreenProps) {
                     className="btn adm-small"
                     onClick={() => setPayout({ provider, items: pending })}
                   >
-                    Pagar {money(net(pending))}
+                    {state.actorId ? 'Simular ' : 'Pagar '}{money(net(pending))}
                   </button>
                 ) : (
                   <span className="adm-tag good">
@@ -194,7 +200,7 @@ function Overview({ state, run, busy, go }: ScreenProps) {
             <button className="panel adm-review" onClick={() => go('personas')}>
               <ShieldCheck size={22} />
               <div className="adm-grow">
-                <strong>Verificación de identidad</strong>
+                <strong>{state.actorId ? 'Aprobación de prestadores' : 'Verificación de identidad'}</strong>
                 <small>
                   {pendingCount} {pendingCount === 1 ? 'prestador pendiente' : 'prestadores pendientes'}
                 </small>
@@ -231,7 +237,7 @@ function Overview({ state, run, busy, go }: ScreenProps) {
                   setPayout(null)
               }}
             >
-              Confirmar pago de {money(net(payout.items))}
+              {state.actorId ? 'Simular transferencia de ' : 'Confirmar pago de '}{money(net(payout.items))}
             </button>
           </div>
         </Modal>
@@ -249,7 +255,7 @@ function Transactions({ charges, state }: { charges: Booking[]; state: State }) 
       <div className="adm-between">
         <div>
           <h2>Transacciones</h2>
-          <p>Por fecha de cobro</p>
+          <p>{state.actorId ? 'Por fecha de cobro simulado' : 'Por fecha de cobro'}</p>
         </div>
         <select
           className="input adm-select"
@@ -265,7 +271,11 @@ function Transactions({ charges, state }: { charges: Booking[]; state: State }) 
           ))}
         </select>
       </div>
-      {!bookings.length && <p className="adm-empty">No hay transacciones para esta selección.</p>}
+      {!bookings.length && (
+        <p className="adm-empty">
+          {filter ? 'No hay transacciones para esta selección.' : 'No se registraron reservas esta semana.'}
+        </p>
+      )}
       {bookings.slice(0, limit).map((b) => (
         <details key={b.id}>
           <summary className="adm-item">
@@ -328,7 +338,7 @@ function People({ state, run, busy }: ScreenProps) {
   const [query, setQuery] = useState('')
   const [id, setId] = useState('')
   const person = state.users.find((u) => u.id === id)
-  const age = person
+  const age = person?.birth
     ? Number(state.today.slice(0, 4)) -
       Number(person.birth.slice(0, 4)) -
       Number(state.today.slice(5) < person.birth.slice(5))
@@ -370,10 +380,18 @@ function People({ state, run, busy }: ScreenProps) {
             <option value="">Todas las personas</option>
             <option value="client">Clientes</option>
             <option value="provider">Prestadores</option>
-            <option value="review">Por verificar</option>
+            <option value="review">{state.actorId ? 'Por aprobar' : 'Por verificar'}</option>
           </select>
         </div>
-        {!people.length && <p className="adm-empty">No hay personas que coincidan con la búsqueda.</p>}
+        {!people.length && (
+          <p className="adm-empty">
+            {filter === 'review' && !query
+              ? 'No hay prestadores pendientes de aprobación.'
+              : filter || query
+                ? 'No hay personas que coincidan con la búsqueda.'
+                : 'Aquí aparecerán los clientes y prestadores cuando completen su registro.'}
+          </p>
+        )}
         {people.map((u) => (
           <button key={u.id} className="adm-item adm-person" onClick={() => setId(u.id)}>
             <Avatar name={u.name} />
@@ -384,7 +402,7 @@ function People({ state, run, busy }: ScreenProps) {
             {u.role === 'client' ? (
               <span className="adm-tag">Cliente</span>
             ) : needsReview(u) ? (
-              <span className="adm-tag pending">Por verificar</span>
+              <span className="adm-tag pending">{state.actorId ? 'Por aprobar' : 'Por verificar'}</span>
             ) : (
               <span className="adm-tag good">
                 <BadgeCheck size={14} /> Prestador
@@ -396,7 +414,7 @@ function People({ state, run, busy }: ScreenProps) {
       </section>
       {person && (
         <Modal
-          title={needsReview(person) ? 'Verificar prestador' : 'Ficha de registro'}
+          title={needsReview(person) ? (state.actorId ? 'Aprobar prestador' : 'Verificar prestador') : 'Ficha de registro'}
           onClose={() => setId('')}
         >
           <div className="admin adm-stack">
@@ -408,8 +426,8 @@ function People({ state, run, busy }: ScreenProps) {
                   {person.role === 'client'
                     ? 'Cliente'
                     : person.verified
-                      ? 'Prestador verificado'
-                      : 'Prestador por verificar'}
+                      ? (state.actorId ? 'Prestador habilitado' : 'Prestador verificado')
+                      : (state.actorId ? 'Prestador pendiente de aprobación' : 'Prestador por verificar')}
                 </small>
               </div>
             </div>
@@ -420,7 +438,7 @@ function People({ state, run, busy }: ScreenProps) {
               <dd>{person.phone}</dd>
               <dt>Nacimiento</dt>
               <dd>
-                {dateLabel(person.birth)} · {countLabel(age, 'año')}
+                {person.birth ? dateLabel(person.birth) + ' · ' + countLabel(age, 'año') : 'Sin registrar'}
               </dd>
               <dt>Registro</dt>
               <dd>{dateLabel(dayOf(person.createdAt))}</dd>
@@ -429,7 +447,9 @@ function People({ state, run, busy }: ScreenProps) {
               <>
                 <p>
                   {age >= 18
-                    ? 'Cumple el requisito de edad. Simula la aprobación de identidad para habilitar al prestador. No se consultan documentos reales.'
+                    ? state.actorId
+                      ? 'La edad declarada cumple el requisito. Al aprobar este registro, la persona podrá aceptar solicitudes del piloto. No se validan documentos de identidad.'
+                      : 'Cumple el requisito de edad. Simula la aprobación de identidad para habilitar al prestador. No se consultan documentos reales.'
                     : 'El prestador debe tener al menos 18 años.'}
                 </p>
                 <button
@@ -439,13 +459,13 @@ function People({ state, run, busy }: ScreenProps) {
                     if (
                       await run(
                         { type: 'verify', userId: person.id },
-                        'Prestador verificado y habilitado',
+                        state.actorId ? 'Prestador habilitado en el piloto' : 'Prestador verificado y habilitado',
                       )
                     )
                       setId('')
                   }}
                 >
-                  <ShieldCheck size={18} /> Aprobar verificación
+                  <ShieldCheck size={18} /> {state.actorId ? 'Habilitar prestador' : 'Aprobar verificación'}
                 </button>
               </>
             )}
@@ -477,6 +497,13 @@ function Settings({ state, run, busy }: ScreenProps) {
                   {services ? 'Nuevo servicio' : 'Nueva comuna'}
                 </button>
               </div>
+              {!entries.length && (
+                <p className="adm-empty">
+                  {services
+                    ? 'Agrega el primer servicio e indica su precio por hora.'
+                    : 'Agrega la primera comuna para que se pueda reservar en ella.'}
+                </p>
+              )}
               {entries.map((entry) => (
                 <div key={entry.id} className="adm-item">
                   {services ? <CreditCard size={18} /> : <MapPin size={18} />}

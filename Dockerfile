@@ -8,11 +8,12 @@ COPY public/ ./public/
 COPY server/ ./server/
 RUN npm run build
 
-# Solo la muestra sintética, sin el servidor local ni su base de datos.
+# El servidor de QA y las dos interfaces compiladas, sin SQLite ni credenciales.
 FROM node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production PORT=8080
 COPY --from=build /app/dist/Atempo.html ./dist/Atempo.html
+COPY --from=build /app/dist/index.html /app/dist/pilot.js /app/dist/pilot.css /app/dist/mark.svg /app/dist/geist.woff2 ./dist/
 COPY deploy/server.mjs ./deploy/server.mjs
 USER node
 EXPOSE 8080

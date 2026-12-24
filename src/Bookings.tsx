@@ -64,11 +64,20 @@ const counterpart = (b: Booking, state: State, actor: User) =>
   state.users.find((u) => u.id === (actor.role === 'client' ? b.providerId : b.clientId))
 const mine = (b: Booking, actor: User) =>
   actor.role === 'client' ? b.clientId === actor.id : b.providerId === actor.id
-const reviews = (state: State, id: string) =>
-  state.bookings
-    .filter((b) => b.providerId === id && b.status === 'completed' && b.rating !== null)
-    .sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''))
-const mean = (items: Booking[]) =>
+// Las reservas del piloto son privadas. Las reseñas se reciben por separado sin datos del cliente.
+type Review = Pick<Booking, 'id' | 'rating' | 'comment' | 'completedAt'>
+function reviews(state: State, id: string): Review[] {
+  const entries = state.reviews
+    ? state.reviews.filter((r) => r.providerId === id)
+    : state.bookings.filter((b) => b.providerId === id && b.status === 'completed' && b.rating !== null)
+  return entries.sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''))
+}
+// Los bloques duran una hora entre 08:00 y 20:00. Ambos campos del reloj vienen de Santiago.
+const endsAt = (b: Booking) => String(Number(b.time.slice(0, 2)) + 1).padStart(2, '0') + ':00'
+const readyToFinish = (b: Booking, state: State) =>
+  b.status === 'accepted' && (!state.actorId || state.today + state.now >= b.date + endsAt(b))
+
+const mean = (items: Review[]) =>
   (items.reduce((sum, b) => sum + (b.rating || 0), 0) / items.length).toLocaleString('es-CL', {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
@@ -141,13 +150,13 @@ function Schedule({ b, state }: { b: Booking; state: State }) {
   )
 }
 
-function Amounts({ b, provider }: { b: Booking; provider: boolean }) {
+function Amounts({ b, provider, pilot }: { b: Booking; provider: boolean; pilot: boolean }) {
   return (
     <div className="bk-amounts">
       {provider ? (
         <>
           <div>
-            <span>Valor del servicio</span>
+            <span>{pilot ? 'Valor simulado del servicio' : 'Valor del servicio'}</span>
             {money(b.price)}
           </div>
           <div>
@@ -186,7 +195,7 @@ function Profile({ user, state }: { user: User; state: State }) {
           {user.verified && (
             <small>
               <BadgeCheck size={16} />
-              Identidad verificada en la demo
+              {state.actorId ? 'Prestador habilitado en Atempo' : 'Identidad verificada en la demo'}
             </small>
           )}
         </div>
@@ -203,7 +212,7 @@ function Profile({ user, state }: { user: User; state: State }) {
               <div>
                 <Stars rating={b.rating!} />
                 <span>
-                  {dateLabel(b.completedAt ? chileDate.format(new Date(b.completedAt)) : b.date)}
+                  {b.completedAt && dateLabel(chileDate.format(new Date(b.completedAt)))}
                 </span>
               </div>
               {b.comment && <p>{b.comment}</p>}
@@ -222,7 +231,7 @@ function Details({ state, actor, booking: b, open }: ItemProps) {
   const other = counterpart(b, state, actor)
   const items = other && !provider ? reviews(state, other.id) : []
   const canReview = !provider && b.status === 'completed' && b.rating === null
-  const canComplete = provider && b.status === 'accepted'
+  const canComplete = provider && readyToFinish(b, state)
   return (
     <div className="bk-stack">
       <div className="bk-heading">
@@ -251,12 +260,14 @@ function Details({ state, actor, booking: b, open }: ItemProps) {
           )}
         </div>
       )}
-      <Amounts b={b} provider={provider} />
+      <Amounts b={b} provider={provider} pilot={!!state.actorId} />
       {b.status === 'pending' && (
         <Hint>
           {expired(b, state)
             ? 'Pasó la hora de la solicitud sin que un prestador la aceptara. Cancélala para simular el reembolso.'
-            : 'En cuanto un prestador acepte tu solicitud, verás el correo de confirmación en tus notificaciones.'}
+            : state.actorId
+              ? 'En cuanto alguien acepte tu solicitud, aparecerá un aviso en la campana y podrás ver su perfil.'
+              : 'En cuanto un prestador acepte tu solicitud, verás el correo de confirmación en tus notificaciones.'}
         </Hint>
       )}
       {b.status === 'cancelled' && (
@@ -274,7 +285,7 @@ function Details({ state, actor, booking: b, open }: ItemProps) {
           )}
           {b.paid
             ? 'Transferencia semanal simulada.'
-            : 'Este ingreso está pendiente de transferencia semanal.'}
+            : 'Este ingreso está pendiente de la transferencia semanal simulada.'}
         </Hint>
       )}
       {b.rating !== null && (
@@ -286,7 +297,12 @@ function Details({ state, actor, booking: b, open }: ItemProps) {
           {b.comment && <p>{b.comment}</p>}
         </div>
       )}
-      {b.status === 'accepted' && (
+      {provider && b.status === 'accepted' && !canComplete && (
+        <Hint>
+          Podrás finalizar este servicio el {dateLabel(b.date)} a partir de las {endsAt(b)} h de Santiago.
+        </Hint>
+      )}
+      {b.status === 'accepted' && other?.phone && (
         <button
           className={'btn bk-whatsapp' + (provider ? '' : ' primary')}
           onClick={() => open('contact', b.id)}
@@ -317,7 +333,8 @@ function Details({ state, actor, booking: b, open }: ItemProps) {
 }
 
 function Contact({ state, actor, booking: b }: ItemProps) {
-  const other = counterpart(b, state, actor)!
+  const other = counterpart(b, state, actor)
+  if (!other?.phone) return <Hint>El contacto de esta reserva ya no está disponible.</Hint>
   const message = `Hola, ${other.name}. Soy ${actor.name}. Te escribo por la reserva ${b.id} en Atempo, para el ${dateLabel(b.date)} a las ${b.time} h.`
   const href = `https://wa.me/${other.phone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`
   return (
@@ -331,8 +348,9 @@ function Contact({ state, actor, booking: b }: ItemProps) {
       </div>
       <p className="bk-preview">{message}</p>
       <Hint>
-        Esta demo usa números ficticios. El enlace abre WhatsApp con un borrador. Evita enviar el
-        mensaje.
+        {state.actorId
+          ? 'WhatsApp abrirá un borrador. Usa solo números de prueba autorizados y evita enviar mensajes reales.'
+          : 'Esta demo usa números ficticios. El enlace abre WhatsApp con un borrador. Evita enviar el mensaje.'}
       </Hint>
       <a className="btn primary" target="_blank" rel="noopener noreferrer" href={href}>
         Abrir WhatsApp
@@ -422,8 +440,8 @@ function Confirm({ booking: b, state, busy, run, open, cancel }: ItemProps & { c
         </p>
       ) : (
         <p>
-          Se registrará el servicio como realizado y se sumarán {money(net(b))} a tus ingresos de esta
-          semana. En la demo puedes anticipar la finalización.
+          Se registrará el servicio como realizado y se sumarán {money(net(b))} a tus ingresos simulados
+          de esta semana.{!state.actorId && ' En la demo puedes anticipar la finalización.'}
         </p>
       )}
       <button className={'btn ' + (cancel ? 'danger' : 'primary')} disabled={busy} onClick={confirm}>
@@ -442,7 +460,12 @@ function Request({ state, actor, booking: b, busy, run, open }: ItemProps) {
   )
   async function accept() {
     if (
-      await run({ type: 'accept', id: b.id }, 'Reserva confirmada. Se generó el correo para el cliente.')
+      await run(
+        { type: 'accept', id: b.id },
+        state.actorId
+          ? 'Reserva confirmada. El cliente recibió un aviso en Atempo.'
+          : 'Reserva confirmada. Se generó el correo para el cliente.',
+      )
     )
       open('detail', b.id)
   }
@@ -456,13 +479,15 @@ function Request({ state, actor, booking: b, busy, run, open }: ItemProps) {
       </div>
       <h3>{service(b, state)}</h3>
       <Schedule b={b} state={state} />
-      <Amounts b={b} provider />
+      <Amounts b={b} provider pilot={!!state.actorId} />
       <Hint>
         {!actor.verified
           ? 'Tu identidad debe ser verificada antes de aceptar solicitudes.'
           : conflict
             ? 'Ya tienes un servicio confirmado en este horario.'
-            : 'El primer prestador en aceptar se queda con la reserva. El cliente recibirá una confirmación por correo en la demo.'}
+            : state.actorId
+              ? 'La reserva se asignará a quien acepte primero. Solo entonces podrás ver el contacto del cliente.'
+              : 'El primer prestador en aceptar se queda con la reserva. El cliente recibirá una confirmación por correo en la demo.'}
       </Hint>
       <button className="btn primary" onClick={accept} disabled={busy || conflict || !actor.verified}>
         <Check size={18} />
@@ -495,15 +520,22 @@ function Mailbox(props: WithOpen) {
           <span>
             <BadgeCheck size={32} />
           </span>
-          <h2>Verificación de identidad pendiente</h2>
-          <p>
-            Tu cuenta de prestador ya está creada. Al aprobarse tu identidad podrás ver y aceptar
-            solicitudes.
-          </p>
-          <Hint>
-            Para simular la verificación, cambia a <strong>Administración</strong>, abre{' '}
-            <strong>Personas</strong> y verifica la cuenta de <strong>{actor.name}</strong>.
-          </Hint>
+          {state.actorId ? (
+            <>
+              <h2>Tu cuenta está en revisión</h2>
+              <p>Cuando el equipo de Atempo apruebe tu registro, aquí podrás ver y aceptar solicitudes.</p>
+              <Hint>Tu registro quedó guardado. No necesitas volver a inscribirte.</Hint>
+            </>
+          ) : (
+            <>
+              <h2>Verificación de identidad pendiente</h2>
+              <p>Tu cuenta de prestador ya está creada. Al aprobarse tu identidad podrás ver y aceptar solicitudes.</p>
+              <Hint>
+                Para simular la verificación, cambia a <strong>Administración</strong>, abre{' '}
+                <strong>Personas</strong> y verifica la cuenta de <strong>{actor.name}</strong>.
+              </Hint>
+            </>
+          )}
         </section>
       </>
     )
@@ -667,7 +699,7 @@ function History({ state, actor, go, open }: WithOpen) {
           {items.map((b) => {
             const other = counterpart(b, state, actor)
             const rate = !provider && b.status === 'completed' && b.rating === null
-            const complete = provider && b.status === 'accepted'
+            const complete = provider && readyToFinish(b, state)
             return (
               <article className="bk-row" key={b.id}>
                 <button className="bk-row-main" onClick={() => open('detail', b.id)}>
@@ -684,6 +716,8 @@ function History({ state, actor, go, open }: WithOpen) {
                         <Avatar size={32} name={other.name} />
                         {other.name}
                       </>
+                    ) : b.providerId ? (
+                      provider ? 'Cliente' : 'Prestador'
                     ) : b.status === 'cancelled' || expired(b, state) ? (
                       'Sin asignar'
                     ) : (
@@ -880,7 +914,7 @@ function BookingDialog({ dialog, close, ...props }: WithOpen & { dialog: Dialog;
       content = <Rating {...item} close={close} />
     if (view === 'contact' && b.status === 'accepted') content = <Contact {...item} />
     if (view === 'cancel' && active(b)) content = <Confirm {...item} cancel />
-    if (view === 'complete' && b.status === 'accepted' && actor.role === 'provider')
+    if (view === 'complete' && readyToFinish(b, state) && actor.role === 'provider')
       content = <Confirm {...item} cancel={false} />
   }
   return (
