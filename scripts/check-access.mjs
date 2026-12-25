@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 
 if (!process.argv.includes('--qa')) throw Error('Esta prueba crea una cuenta. Usa --qa para ejecutarla.')
-const origin = 'https://atempo-qa.stepsapp.cl'
+const origin = 'https://sengo-qa.stepsapp.cl'
 const host = process.argv.includes('--candidate') ? 'https://pilot---atempo-qa-5jkdvzfzvq-uc.a.run.app' : origin
 const secret = () => randomBytes(16).toString('hex')
 const email = 'test_' + secret().slice(0,12)
@@ -33,7 +33,7 @@ const profile = await send('action',{type:'register',name:'Prestador Pruebas',ro
 check(profile,200,'Perfil pendiente')
 const id = profile.data.state.actorId
 assert.equal(profile.data.state.users.find(u=>u.id===id).verified,false)
-const who={title:'Apoyo en diligencias',bio:'Perfil de prueba para comprobar el acceso web de Atempo.',
+const who={title:'Apoyo en diligencias',bio:'Perfil de prueba para comprobar el acceso web de Sengo.',
   serviceIds:['s1'],areaIds:['area1'],years:3,days:[2,4],start:'09:00',end:'12:00',photo:''}
 check(await send('action',{type:'professional',profile:who},created.jar),200,'Guardar ficha')
 const wrong = await send('recover',{email,password,recoveryCode:secret(),newCode:secret()})

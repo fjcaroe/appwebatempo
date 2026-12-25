@@ -2,16 +2,16 @@
 
 Agenda web para solicitar un servicio de precio fijo y asignarlo al primer prestador verificado que acepte. Incluye vistas de cliente, prestador y administración para presentar el flujo completo en una reunión.
 
-**[Piloto con cuenta](https://atempo-qa.stepsapp.cl/)** · **[Demo sin cuenta](https://atempo-qa.stepsapp.cl/demo)**
+**[Piloto con cuenta](https://sengo-qa.stepsapp.cl/)** · **[Demo sin cuenta](https://sengo-qa.stepsapp.cl/demo)**
 
 El piloto comparte una agenda persistente en PostgreSQL. Las reservas, los avisos y los cambios de estado se guardan de verdad. Usa información ficticia. Evita documentos de identidad, datos bancarios y teléfonos de terceros. El pago, el reembolso y la transferencia son simulaciones.
 
 ## Probar el piloto sin correo
 
-1. Abre [Crear cuenta](https://atempo-qa.stepsapp.cl/#registro) y elige un usuario único de 4 a 24 caracteres y una clave exclusiva de al menos 12 caracteres.
+1. Abre [Crear cuenta](https://sengo-qa.stepsapp.cl/#registro) y elige un usuario único de 4 a 24 caracteres y una clave exclusiva de al menos 12 caracteres.
 2. Guarda el código de recuperación en un gestor de contraseñas. Confirma los últimos seis caracteres y pulsa **Crear cuenta**. No compartas el código con el equipo.
 3. Completa un perfil con datos ficticios. Elige **Cliente** para reservar o **Prestador** para preparar tu ficha de servicios desde **Perfil**. En **Documentos** pulsa **Usar muestra ficticia**, confirma el contenido y envía la solicitud de revisión. Para representar ambos roles, crea dos cuentas distintas.
-4. Para volver usa tu nombre de usuario y clave. [Recupera el acceso](https://atempo-qa.stepsapp.cl/#recuperar) con el código completo, una nueva contraseña y un nuevo respaldo. El código anterior deja de servir. Si pierdes ambos factores no hay recuperación automática.
+4. Para volver usa tu nombre de usuario y clave. [Recupera el acceso](https://sengo-qa.stepsapp.cl/#recuperar) con el código completo, una nueva contraseña y un nuevo respaldo. El código anterior deja de servir. Si pierdes ambos factores no hay recuperación automática.
 5. Las cuentas de prueba creadas a mano con correo antes de esta versión pueden seguir iniciando sesión por correo. La recuperación por código aplica a los nuevos alias. El respaldo no acredita la identidad civil ni la propiedad de un buzón o teléfono.
 
 ## Cómo abrir la demo en local
@@ -62,6 +62,14 @@ Desde el avatar de **Administración** elige **Mi contraseña** para definir una
 5. Si nadie toma una solicitud a tiempo, aparece en **Sin asignar a tiempo**. Quedan por decidir los plazos, el momento del cobro y las eventuales sanciones.
 
 La bandeja oculta el contacto hasta la asignación. El cliente puede ver el aviso en la campana y cancelar. La finalización está disponible al terminar el bloque en hora chilena. Solo la demo permite anticiparla.
+
+### Dirección pública y transición de dominio
+
+El servicio de Cloud Run conserva el nombre interno `atempo-qa`. Configura `ATEMPO_ORIGIN=https://sengo-qa.stepsapp.cl` y, durante la transición, `ATEMPO_LEGACY_ORIGIN=https://atempo-qa.stepsapp.cl`. Ambos dominios deben apuntar al mismo servicio y contar con certificados HTTPS activos antes de activar la redirección. Usa orígenes distintos, sin barra final ni comodines.
+
+Las visitas sin sesión al dominio anterior reciben una redirección temporal en `/`, `/demo` y `/demo/`. Se omiten parámetros y el navegador conserva los fragmentos de registro y recuperación. Las sesiones anteriores pueden terminar su trabajo y definir su contraseña en ese dominio. Para entrar en Sengo, inicia sesión con el mismo usuario y contraseña. Las cookies pertenecen exclusivamente a cada host.
+
+Para retirar la compatibilidad con el dominio anterior, elimina la variable opcional `ATEMPO_LEGACY_ORIGIN` y su asociación de dominio una vez terminada la transición. Mantén el proyecto de Supabase, los identificadores internos y los códigos de recuperación existentes.
 
 ### Publicación de cambios
 

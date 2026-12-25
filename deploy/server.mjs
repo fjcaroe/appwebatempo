@@ -49,10 +49,14 @@ async function input(req,limit) {
 }
 
 // Cada solicitud se ejecuta como su usuario. Nunca se utiliza una clave de servicio.
-function createApi({url,key,origin,request=fetch,signupOpen=false}){
+function createApi({url,key,origin,legacyOrigin,request=fetch,signupOpen=false}){
+  const origins=new Set([origin])
+  if(legacyOrigin!==undefined) origins.add(legacyOrigin)
   if(!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url)
      || !/^sb_publishable_[a-zA-Z0-9_-]{12,}$/.test(key)
-     || !/^https:\/\/[a-z0-9.-]+$/.test(origin)) throw Error('Configuración incompleta de Atempo.')
+     || legacyOrigin===origin
+     || [...origins].some(value=>!/^https:\/\/[a-z0-9.-]+$/.test(value)))
+    throw Error('Configuración incompleta de Atempo.')
   async function supabase(path,payload,access='',method=payload===undefined?'GET':'POST'){
     const reply=await request(url+path,{
       method,redirect:'error',signal:AbortSignal.timeout(path.startsWith('/functions/') ? 20000 : 10000),
@@ -76,7 +80,7 @@ function createApi({url,key,origin,request=fetch,signupOpen=false}){
   }
   return async(req,res,name)=>{
     if(req.method!=='POST')return fail(res,405,'Usa POST.')
-    if(req.headers.origin!==origin || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))
+    if(!origins.has(req.headers.origin) || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))
       return fail(res,403,'Abre Sengo en su dirección oficial.')
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return fail(res,415,'Se requiere JSON.')
     const limit = name==='action' ? 410000 : 16384
@@ -222,6 +226,11 @@ export function createPreview(config) {
     }
     if(!files.has(path))return res.writeHead(404,security).end()
     if(!['GET','HEAD'].includes(req.method))return res.writeHead(405,{...security,Allow:'GET, HEAD'}).end()
+    // Una sesión preexistente debe poder completar su trabajo en el dominio anterior.
+    // La ruta sale de una lista cerrada. Se omite la consulta y se conserva el fragmento en el navegador.
+    if(config?.legacyOrigin && 'https://'+req.headers.host?.toLowerCase()===config.legacyOrigin
+       && ['/','/demo','/demo/'].includes(path) && !cookieValue(req,'access') && !cookieValue(req,'refresh'))
+      return res.writeHead(302,{...security,Location:config.origin+path}).end()
     const [data,mime,csp]=files.get(path)
     res.writeHead(200,{...security,...(csp?{'Content-Security-Policy':csp}:{}),'Content-Type':mime,'Content-Length':data.length})
     res.end(req.method==='HEAD'?undefined:data)
@@ -231,9 +240,9 @@ export function createPreview(config) {
 if(import.meta.main ?? (process.argv[1] === fileURLToPath(import.meta.url))){
   const port=Number(process.env.PORT??8080)
   if(!Number.isInteger(port)||port<1||port>65535)throw Error('PORT inválido.')
-  const {SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:key,ATEMPO_ORIGIN:origin}=process.env
+  const {SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:key,ATEMPO_ORIGIN:origin,ATEMPO_LEGACY_ORIGIN:legacyOrigin}=process.env
   const signupOpen = process.env.ATEMPO_SIGNUP === 'open'
-  const server=createPreview(url||key||origin?{url,key,origin,signupOpen}:undefined)
+  const server=createPreview(url||key||origin||legacyOrigin?{url,key,origin,legacyOrigin,signupOpen}:undefined)
   process.once('SIGTERM',()=>server.close())
   process.once('SIGINT',()=>server.close())
   server.listen(port,'0.0.0.0',()=>console.log('Atempo listo en el puerto '+port))

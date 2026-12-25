@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { request as httpRequest } from 'node:http'
 import test from 'node:test'
 import { createPreview } from '../deploy/server.mjs'
 
-const origin = 'https://atempo-qa.stepsapp.cl'
+const origin = 'https://sengo-qa.stepsapp.cl'
+const previous = 'https://atempo-qa.stepsapp.cl'
 const url = 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co'
 const key = 'sb_publishable_1234567890abcdefghij'
 const account = { id: 'b5dad5a0-7783-4045-9a20-89f42e659f3d', email: 'agenda@example.test' }
@@ -23,7 +25,7 @@ function assertPublic(body) {
   }
 }
 
-async function pilot(t, signupOpen = false, actorRole = 'client') {
+async function pilot(t, signupOpen = false, actorRole = 'client', legacyOrigin) {
   const calls = []
   // El único transporte HTTP real de estas pruebas es el servidor en loopback.
   const request = async (target, opts) => {
@@ -48,7 +50,7 @@ async function pilot(t, signupOpen = false, actorRole = 'client') {
     if (endpoint.pathname === '/auth/v1/logout') return new Response(null, { status: 204 })
     return Response.json({ error: 'Ruta inesperada' }, { status: 404 })
   }
-  const server = createPreview({ url, key, origin, request, signupOpen }).listen(0, '127.0.0.1')
+  const server = createPreview({ url, key, origin, legacyOrigin, request, signupOpen }).listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => new Promise((resolve) => server.close(resolve)))
   const base = 'http://127.0.0.1:' + server.address().port
@@ -76,8 +78,62 @@ async function pilot(t, signupOpen = false, actorRole = 'client') {
     }
     return session.map((entry) => entry.split(';')[0]).join('; ')
   }
-  return { get, post, login, calls }
+  // Envía el host real de cada dominio a la instancia de prueba sin consultar DNS.
+  function page(path, { host=new URL(previous).host, method='GET', cookie='' }={}) {
+    return new Promise((resolve,reject)=>{
+      const req=httpRequest(base+path, {method,headers:{Host:host,Cookie:cookie}},res=>{
+        res.resume()
+        res.on('end',()=>resolve(res))
+      })
+      req.on('error',reject)
+      req.end()
+    })
+  }
+  return { get, post, login, calls, page }
 }
+
+test('Los enlaces anteriores redirigen a Sengo sin exponer parámetros ni mover sesiones', async t=>{
+  const {page,login}=await pilot(t,true,'client',previous)
+  for(const path of ['/','/demo','/demo/']){
+    for(const method of ['GET','HEAD']){
+      const res=await page(path+'?next=https://otro.example.test&code=privado',{method})
+      assert.equal(res.statusCode,302)
+      assert.equal(res.headers.location,origin+path)
+      assert.match(res.headers['cache-control'],/no-store/)
+      assert.equal(res.headers['set-cookie'],undefined)
+    }
+  }
+  const session=await login()
+  for(const cookie of session.split('; ')){
+    assert.equal((await page('/',{cookie})).statusCode,200)
+    assert.equal((await page('/demo',{cookie})).statusCode,200)
+  }
+  for(const host of [new URL(origin).host, new URL(previous).host+'.example.test']){
+    assert.equal((await page('/',{host})).statusCode,200)
+  }
+  assert.equal((await page('/main.js')).statusCode,200)
+  assert.equal((await page('/',{method:'POST'})).statusCode,405)
+  assert.equal((await page('/pilot/state',{method:'POST'})).statusCode,403)
+})
+
+test('La transición permite solo los orígenes HTTPS configurados y exige solicitudes del mismo origen',async t=>{
+  const {post,login}=await pilot(t,true,'client',previous)
+  const session=await login()
+  for(const site of [origin,previous]){
+    assert.equal((await post('/pilot/state',{},'',site)).status,401)
+    assert.equal((await post('/pilot/state',{},session,site,{'Sec-Fetch-Site':'same-origin'})).status,200)
+    assert.equal((await post('/pilot/state',{},session,site,{'Sec-Fetch-Site':'same-site'})).status,403)
+  }
+  for(const site of ['null','',previous+'.example.test',previous+'/',origin.replace('https:','http:')]){
+    assert.equal((await post('/pilot/state',{},session,site)).status,403)
+  }
+  const canonical=await pilot(t)
+  assert.equal((await canonical.post('/pilot/state',{},session,previous)).status,403)
+  assert.equal((await canonical.page('/')).statusCode,200)
+  for(const legacyOrigin of [origin,previous+'/',previous.replace('https:','http:'),'https://*.stepsapp.cl']){
+    assert.throws(()=>createPreview({url,key,origin,legacyOrigin}),/Configuración incompleta/)
+  }
+})
 
 test('El piloto y la demo son independientes y no publican el servidor ni la base local', async (t) => {
   const { get, post, calls } = await pilot(t)

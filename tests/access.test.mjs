@@ -5,7 +5,7 @@ import { setTimeout as pause } from 'node:timers/promises'
 import { JSDOM, VirtualConsole } from 'jsdom'
 
 const script = await readFile(new URL('../dist/pilot.js', import.meta.url), 'utf8')
-const origin = 'https://atempo-qa.stepsapp.cl'
+const origin = 'https://sengo-qa.stepsapp.cl'
 const actor = {
   id: '0a7724a5-5bf5-4a13-90dc-fbc71429c051', role: 'client', name: 'Ana Piloto',
   email: 'ana@example.test', birth: '1990-01-09', phone: '+56900000011',
