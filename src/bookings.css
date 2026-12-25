@@ -104,7 +104,7 @@
   align-items: flex-start;
   font-size: 13px;
   line-height: 1.55;
-  color: #424a79;
+  color: #206351;
   background: var(--tint);
   padding: 14px;
   border-radius: 12px;
@@ -168,8 +168,8 @@
   background: #fff3d9;
 }
 .bk-accepted {
-  color: #414ac7;
-  background: #eeefff;
+  color: #3a7d6b;
+  background: #eef7f0;
 }
 .bk-completed {
   color: #067653;
@@ -222,11 +222,11 @@
 }
 .bk-tabs button:hover {
   color: var(--ink);
-  background: #e9ebf3;
+  background: #e7f0e9;
 }
 .bk-tabs button[aria-pressed='true'] {
   color: var(--blue);
-  background: #e7e9ff;
+  background: #eaf3ec;
 }
 .bk-search,
 .bk-location {
@@ -281,7 +281,7 @@
 .bk-row:has(.bk-row-main:hover),
 .bk-earning:hover,
 .bk-mail:hover {
-  background: #f9faff;
+  background: #f5fef7;
 }
 .bk-row-main:focus-visible,
 .bk-mail:focus-visible {
@@ -289,7 +289,7 @@
 }
 .bk-row-main > svg,
 .bk-mail > svg {
-  color: #858da5;
+  color: #67a28e;
 }
 .bk-summary,
 .bk-mail-info {
@@ -313,7 +313,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #48526c;
+  color: #206351;
   font-size: 14px;
 }
 .bk-price {
@@ -356,7 +356,7 @@
   align-items: center;
   column-gap: 5px;
   flex-wrap: wrap;
-  color: #535f78;
+  color: #2c6f5d;
   font-size: 13px;
 }
 .bk-mail-info i {
@@ -384,7 +384,7 @@
 }
 @media (min-width: 761px) {
   .bk-mail[aria-pressed='true'] {
-    background: #f2f3ff;
+    background: #f1faf3;
     box-shadow: inset 4px 0 0 var(--blue);
   }
   .bk-mail[aria-pressed='true'] .bk-date {
@@ -430,7 +430,7 @@
 .bk-review p {
   font-size: 14px;
   line-height: 1.55;
-  color: #424b65;
+  color: #1a5d4b;
 }
 .bk-preview {
   padding: 16px;
@@ -517,7 +517,7 @@
 }
 .bk-stars svg,
 .bk-rate svg {
-  color: #d8dce8;
+  color: #cae9da;
   display: block;
 }
 .bk-stars svg.bk-gold,

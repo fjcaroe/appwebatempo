@@ -33,7 +33,18 @@ export interface Area {
   active: boolean
 }
 export type Status = 'pending' | 'accepted' | 'completed' | 'cancelled'
+export interface ReviewDocument {
+  id: string
+  userId: string
+  status: 'pending' | 'approved' | 'rejected'
+  submittedAt: string
+  reviewedAt: string | null
+  reviewerId?: string | null
+  reason: string
+}
 export interface Booking {
+  replacement?: boolean
+  eligibleCount?: number
   id: string
   clientId: string
   providerId: string | null
@@ -62,6 +73,9 @@ export interface Notice {
   read: boolean
 }
 export interface State {
+  documents?: ReviewDocument[]
+  availability?: {serviceId:string; areaId:string; slots:string[]}[]
+  coverage?: {userId:string; serviceIds:string[]; areaIds:string[]; days:number[]; start:string; end:string}[]
   /** Presente únicamente cuando el servidor asigna la identidad de la sesión. */
   actorId?: string
   reviews?: { id: string; providerId: string; rating: number; comment: string; completedAt: string }[]
@@ -83,6 +97,9 @@ export type Action =
       birth: string
       role: 'client' | 'provider'
     }
+  | { type: 'document'; image: string; sample: true }
+  | { type: 'documentView'; id: string }
+  | { type: 'documentReview'; id: string; decision: 'approved' | 'rejected'; reason: string }
   | { type: 'professional'; profile: ProfessionalProfile }
   | { type: 'verify'; userId: string }
   | {
@@ -103,6 +120,7 @@ export type Action =
   | { type: 'fee'; fee: number }
   | { type: 'reset' }
 export interface ResponseData {
+  image?: string
   state: State
   id?: string
 }

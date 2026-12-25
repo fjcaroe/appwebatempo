@@ -36,7 +36,7 @@ function Postcard() {
       <div className="pilot-mast">
         <div className="pilot-brand">
           <img src="/mark.svg" alt="" width="36" height="35" />
-          Atempo
+          Sengo
         </div>
         <div className="pilot-clock">
           Santiago <time dateTime={clock}>{clock}</time>
@@ -85,7 +85,7 @@ function ProfileForm({ email, busy, error, onProfile, onLogout }: AccessProps & 
       <p className="pilot-hint">Usa datos ficticios en este piloto. No se realizan cobros.</p>
       <form onSubmit={submit} onChange={() => { setValidation(''); setEdited(true) }} aria-busy={busy}>
         <fieldset disabled={busy}>
-          <legend>¿Cómo usarás Atempo?</legend>
+          <legend>¿Cómo usarás Sengo?</legend>
           <div className="pilot-roles">
             {(['client', 'provider'] as const).map(value => (
               <label key={value} className={role === value ? 'selected' : ''}>
@@ -284,15 +284,15 @@ function Credentials({ busy, error, onAuth }: AccessProps) {
       <h1>{signup ? 'Crea tu cuenta' : recover ? 'Recupera tu cuenta' : 'Inicia sesión'}</h1>
       {selfSignup ? (
         login ? <p className="pilot-alternate">
-          ¿Primera vez en Atempo?{' '}
+          ¿Primera vez en Sengo?{' '}
           <button type="button" className="pilot-switch" disabled={busy} onClick={() => switchMode('signup')}>Crear cuenta</button>
         </p> : <p className="pilot-instruction">{signup
           ? 'Elige un usuario para entrar sin correo. En el siguiente paso guardarás tu código de recuperación.'
-          : 'Ingresa el código que guardaste y elige una nueva contraseña. Si perdiste el código, contacta al equipo de Atempo.'}</p>
+          : 'Ingresa el código que guardaste y elige una nueva contraseña. Si perdiste el código, contacta al equipo de Sengo.'}</p>
       ) : (
         <details className="pilot-invite">
           <summary>Acceso por invitación <span>¿Cómo participar?</span></summary>
-          <p>Pide tu cuenta de prueba al equipo de Atempo. Cuando entres por primera vez podrás elegir si quieres reservar o prestar servicios. Para conocer la plataforma sin cuenta, abre la demo.</p>
+          <p>Pide tu cuenta de prueba al equipo de Sengo. Cuando entres por primera vez podrás elegir si quieres reservar o prestar servicios. Para conocer la plataforma sin cuenta, abre la demo.</p>
         </details>
       )}
       <form key={mode} onSubmit={submit} onChange={() => { setEdited(true); setValidation('') }} aria-busy={busy}>
@@ -356,7 +356,7 @@ export function PilotAccess(props: AccessProps) {
       <Postcard />
       <div className="pilot-side">
         <div className="pilot-content">
-          <div className="pilot-label">Piloto de Atempo</div>
+          <div className="pilot-label">Piloto de Sengo</div>
           {props.email ? <ProfileForm {...props} email={props.email} /> : <Credentials {...props} />}
           {!props.email && <p className="pilot-note">Usa datos ficticios para tu perfil. Los pagos son simulados.</p>}
         </div>

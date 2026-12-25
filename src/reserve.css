@@ -95,7 +95,7 @@ body:has(.reserve) {
   pointer-events: none;
 }
 .rc-select > svg:last-child {
-  color: #626d85;
+  color: #3a7d6b;
   width: 17px;
   height: 17px;
   left: auto;
@@ -108,7 +108,7 @@ body:has(.reserve) {
   text-overflow: ellipsis;
   white-space: nowrap;
   border-radius: 10px;
-  border: 1px solid #d9dde9;
+  border: 1px solid #dae3dc;
   height: 49px;
   font-weight: 465;
   font-size: 14.5px;
@@ -117,7 +117,7 @@ body:has(.reserve) {
   transition: border-color 0.15s;
 }
 .rc-select select:hover {
-  border-color: #a6acf2;
+  border-color: #accbbc;
 }
 
 .rc-when {
@@ -143,7 +143,7 @@ body:has(.reserve) {
   height: 35px;
   width: 35px;
   border-radius: 50%;
-  background: #f5f6fa;
+  background: #f1faf3;
 }
 .rc-month .icon-btn:hover:not(:disabled) {
   color: var(--blue);
@@ -177,7 +177,7 @@ body:has(.reserve) {
   position: relative;
 }
 .rc-days button:disabled {
-  color: #b8bece;
+  color: #accbbc;
   font-weight: 420;
 }
 .rc-days button[aria-current='date']:not([aria-pressed='true']) {
@@ -198,7 +198,7 @@ body:has(.reserve) {
 .rc-timegroup button:not(:disabled):hover {
   color: var(--blue);
   background: var(--tint);
-  border-color: #a1a6ff;
+  border-color: #adccbd;
 }
 .rc-days button[aria-pressed='true'],
 .rc-timegroup button[aria-pressed='true'],
@@ -215,7 +215,7 @@ body:has(.reserve) {
 .rc-timegroup h3 {
   font-size: 13.5px;
   gap: 7px;
-  color: #646e85;
+  color: #3b7e6c;
   font-weight: 530;
   letter-spacing: 0;
   margin-bottom: 11px;
@@ -235,12 +235,12 @@ body:has(.reserve) {
   border-radius: 9px;
   font-weight: 515;
   font-size: 13.5px;
-  border: 1px solid #dce0eb;
+  border: 1px solid #dce5de;
   font-variant-numeric: tabular-nums;
 }
 .rc-timegroup button:disabled {
-  color: #a1a7ba;
-  background: #fafafd;
+  color: #80bba7;
+  background: #f5fef7;
   text-decoration: line-through;
 }
 .rc-zone {
@@ -255,14 +255,14 @@ body:has(.reserve) {
   overflow: hidden;
   min-width: 0;
   border-radius: 22px;
-  background: #f2f4fe;
+  background: #f1faf3;
   --pad: clamp(23px, 2.3vw, 32px);
 }
 .panorama {
   display: block;
   width: 100%;
   height: auto;
-  background: #ccd6ff;
+  background: #dae3dc;
 }
 .rc-breakdown {
   padding: 26px var(--pad) 24px;
@@ -275,7 +275,7 @@ body:has(.reserve) {
 }
 .rc-ticket p {
   font-weight: 470;
-  color: #505a77;
+  color: #296c5a;
   gap: 6px;
   margin-top: 8px;
   font-size: 14px;
@@ -303,13 +303,13 @@ body:has(.reserve) {
 }
 .rc-stamp small {
   font-weight: 445;
-  color: #626c87;
+  color: #3b7e6c;
   font-size: 13px;
   gap: 5px;
   margin-top: 2px;
 }
 .rc-stamp > div {
-  border-left: 1px solid #d1d6eb;
+  border-left: 1px solid #c6e5d6;
   padding: 0 3% 0 9%;
 }
 .rc-stamp strong {
@@ -320,7 +320,7 @@ body:has(.reserve) {
 .rc-perforation {
   position: relative;
   height: 1px;
-  background: repeating-linear-gradient(90deg, #b1b9d4 0 5px, transparent 5px 10px);
+  background: repeating-linear-gradient(90deg, #aac9ba 0 5px, transparent 5px 10px);
 }
 .rc-perforation:before,
 .rc-perforation:after {
@@ -364,7 +364,7 @@ body:has(.reserve) {
   font-weight: 580;
 }
 .rc-safe {
-  color: #596482;
+  color: #337664;
   gap: 6px;
   justify-content: center;
   margin-top: 14px;
@@ -404,7 +404,7 @@ body:has(.reserve) {
 }
 .pay-card[aria-pressed='true'] {
   border-color: var(--blue);
-  background: #f7f7ff;
+  background: #f4fdf6;
 }
 .pay-card[aria-pressed='true'] > svg {
   color: var(--blue);
@@ -419,7 +419,7 @@ body:has(.reserve) {
   display: grid;
   place-items: center;
   margin-left: auto;
-  border: 1px solid #c5cade;
+  border: 1px solid #bad9ca;
   border-radius: 50%;
   height: 19px;
   width: 19px;
@@ -581,7 +581,7 @@ body:has(.reserve) {
   .rc-ticket {
     grid-row: 1/4;
     padding-right: 22px;
-    border-right: 1px dashed #b1b9d4;
+    border-right: 1px dashed #aac9ba;
   }
   .rc-stamp {
     margin-bottom: 0;

@@ -52,7 +52,7 @@
 .pro-form small,
 .pro-options p {
   display: block;
-  color: #5b637c;
+  color: #327563;
   line-height: 1.45;
   font-size: 13px;
 }
@@ -104,16 +104,16 @@
   font-size: 14px;
   font-weight: 520;
   gap: 5px;
-  color: #444e69;
+  color: #1d604e;
   background: white;
-  border: 1px solid #dadee9;
+  border: 1px solid #dae3dc;
   border-radius: 10px;
   overflow-wrap: anywhere;
 }
 .pro-options button[aria-pressed="true"] {
   background: var(--tint);
-  color: #3233b8;
-  border-color: #8f91fc;
+  color: #286b59;
+  border-color: #9fbeaf;
 }
 .pro-options button:hover:not(:disabled) {
   border-color: var(--blue);
@@ -126,9 +126,9 @@
   padding-inline: 0;
 }
 .pro-days button[aria-pressed="true"] {
-  background: #4948df;
+  background: #448775;
   color: white;
-  border-color: #4948df;
+  border-color: #448775;
 }
 .pro-hours {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -164,7 +164,7 @@
   justify-content: flex-end;
   height: 97px;
   padding: 18px 24px;
-  background: linear-gradient(122deg, #34309d 8%, #5151dc 61%, #888bed);
+  background: linear-gradient(122deg, #1f6250 8%, #488b79 61%, #80bba7);
 }
 .pro-cover::before {
   content: '';
@@ -175,7 +175,7 @@
   top: 7px;
   left: -45px;
   transform: rotate(29deg) scaleY(1.6);
-  background: repeating-radial-gradient(ellipse at center, transparent 0 9px, #eef0ff40 9px 10px);
+  background: repeating-radial-gradient(ellipse at center, transparent 0 9px, #eef7f040 9px 10px);
   border-radius: 50%;
 }
 .pro-cover span {
@@ -183,7 +183,7 @@
   color: white;
   font-size: 12px;
   font-weight: 580;
-  background: #24277370;
+  background: #17453370;
   border-radius: 20px;
   padding: 5px 12px;
 }
@@ -221,17 +221,17 @@
   display: block;
   font-size: 16px;
   letter-spacing: -.018em;
-  color: #3c3db7;
+  color: #2e715f;
 }
 .pro-summary small {
   display: block;
   margin-top: 3px;
-  color: #59617a;
+  color: #307361;
   font-size: 13px;
 }
 .pro-summary p,
 .dialog .pro-summary p {
-  color: #414965;
+  color: #285644;
   line-height: 1.6;
   white-space: pre-line;
 }
@@ -244,7 +244,7 @@
   gap: 6px;
 }
 .pro-summary li {
-  color: #393ca4;
+  color: #276a58;
   background-color: var(--tint);
   font-size: 13px;
   font-weight: 520;
@@ -269,14 +269,14 @@
 }
 .pro-status {
   font-size: 13px;
-  color: #454d68;
+  color: #1c5f4d;
   border-top: 1px solid var(--line);
   padding: 16px clamp(20px, 2.5vw, 30px);
   margin-top: 23px;
-  background: #fafbff;
+  background: #f6fff8;
 }
 .pro-status svg {
-  color: #4749d1;
+  color: #3f8270;
 }
 @media (max-width: 880px) {
   .pro-layout {

@@ -52,6 +52,9 @@ const day = 86400000
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 const when = (b: Booking) => b.date + b.time
 const expired = (b: Booking, s: State) => b.status === 'pending' && when(b) <= s.today + s.now
+const needsReplacement = (b: Booking) => b.status === 'pending' && b.replacement === true
+const canWithdraw = (b: Booking, actor: User, state: State) =>
+  !!state.actorId && actor.role === 'provider' && b.status === 'accepted' && when(b) > state.today + state.now
 const active = (b: Booking) => b.status === 'pending' || b.status === 'accepted'
 const normalize = (text: string) =>
   text
@@ -87,7 +90,7 @@ const mean = (items: Review[]) =>
 function StatusBadge({ b, state }: { b: Booking; state: State }) {
   return (
     <span className={'bk-badge bk-' + b.status}>
-      {expired(b, state) ? 'Sin asignar' : labels[b.status]}
+      {expired(b, state) ? 'Sin asignar' : needsReplacement(b) ? 'En reemplazo' : labels[b.status]}
     </span>
   )
 }
@@ -196,7 +199,7 @@ function Profile({ user, state }: { user: User; state: State }) {
           {user.verified && (
             <small>
               <BadgeCheck size={16} />
-              {state.actorId ? 'Prestador habilitado en Atempo' : 'Identidad verificada en la demo'}
+              {state.actorId ? 'Prestador habilitado en Sengo' : 'Identidad verificada en la demo'}
             </small>
           )}
         </div>
@@ -269,6 +272,8 @@ function Details({ state, actor, booking: b, open }: ItemProps) {
         <Hint>
           {expired(b, state)
             ? 'Pasó la hora de la solicitud sin que un prestador la aceptara. Cancélala para simular el reembolso.'
+            : needsReplacement(b)
+              ? 'El prestador se retiró. Buscamos un reemplazo para la misma hora y al mismo precio. Te avisaremos cuando alguien acepte. Si prefieres cancelar, se simulará la devolución total.'
             : state.actorId
               ? 'En cuanto alguien acepte tu solicitud, aparecerá un aviso en la campana y podrás ver su perfil.'
               : 'En cuanto un prestador acepte tu solicitud, verás el correo de confirmación en tus notificaciones.'}
@@ -329,7 +334,7 @@ function Details({ state, actor, booking: b, open }: ItemProps) {
       )}
       {active(b) && (
         <button className="bk-link bk-destructive" onClick={() => open('cancel', b.id)}>
-          Cancelar reserva
+          {canWithdraw(b, actor, state) ? 'Solicitar reemplazo' : 'Cancelar reserva'}
         </button>
       )}
     </div>
@@ -339,7 +344,7 @@ function Details({ state, actor, booking: b, open }: ItemProps) {
 function Contact({ state, actor, booking: b }: ItemProps) {
   const other = counterpart(b, state, actor)
   if (!other?.phone) return <Hint>El contacto de esta reserva ya no está disponible.</Hint>
-  const message = `Hola, ${other.name}. Soy ${actor.name}. Te escribo por la reserva ${b.id} en Atempo, para el ${dateLabel(b.date)} a las ${b.time} h.`
+  const message = `Hola, ${other.name}. Soy ${actor.name}. Te escribo por la reserva ${b.id} en Sengo, para el ${dateLabel(b.date)} a las ${b.time} h.`
   const href = `https://wa.me/${other.phone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`
   return (
     <div className="bk-stack">
@@ -422,21 +427,35 @@ function Rating({ booking: b, run, busy, close }: ItemProps & { close: () => voi
   )
 }
 
-function Confirm({ booking: b, state, busy, run, open, cancel }: ItemProps & { cancel: boolean }) {
+function Confirm({ booking: b, actor, state, busy, run, open, cancel, close }: ItemProps & {
+  cancel: boolean
+  close: () => void
+}) {
+  const withdraw = cancel && canWithdraw(b, actor, state)
   async function confirm() {
     const result = await run(
       { type: cancel ? 'cancel' : 'complete', id: b.id },
-      cancel
+      withdraw
+        ? 'Te retiraste del servicio. La solicitud volvió a la bandeja de otros prestadores disponibles.'
+      : cancel
         ? 'Reserva cancelada. Se simuló el reembolso.'
         : 'Servicio completado. El cliente ya puede calificarlo.',
     )
-    if (result) open('detail', b.id)
+    if (result) {
+      if (withdraw) close()
+      else open('detail', b.id)
+    }
   }
   return (
     <div className="bk-stack">
       <h3>{service(b, state)}</h3>
       <Schedule b={b} state={state} />
-      {cancel ? (
+      {withdraw ? (
+        <p>
+          El servicio saldrá de tu agenda y no podrás volver a tomarlo. Avisaremos al cliente y buscaremos
+          a otro prestador para la misma hora. La reserva seguirá pendiente, sin reembolso inmediato.
+        </p>
+      ) : cancel ? (
         <p>
           Se simulará el reembolso de {money(b.price)} al cliente.
           {b.providerId && ' La otra parte recibirá un aviso en sus notificaciones.'} Esta acción es
@@ -449,7 +468,7 @@ function Confirm({ booking: b, state, busy, run, open, cancel }: ItemProps & { c
         </p>
       )}
       <button className={'btn ' + (cancel ? 'danger' : 'primary')} disabled={busy} onClick={confirm}>
-        {cancel ? 'Sí, cancelar reserva' : 'Confirmar finalización'}
+        {withdraw ? 'Retirarme y buscar reemplazo' : cancel ? 'Sí, cancelar reserva' : 'Confirmar finalización'}
       </button>
       <button className="bk-link" onClick={() => open('detail', b.id)} disabled={busy}>
         {cancel ? 'Mantener reserva' : 'Volver al detalle'}
@@ -467,7 +486,7 @@ function Request({ state, actor, booking: b, busy, run, open }: ItemProps) {
       await run(
         { type: 'accept', id: b.id },
         state.actorId
-          ? 'Reserva confirmada. El cliente recibió un aviso en Atempo.'
+          ? 'Reserva confirmada. El cliente recibió un aviso en Sengo.'
           : 'Reserva confirmada. Se generó el correo para el cliente.',
       )
     )
@@ -478,7 +497,7 @@ function Request({ state, actor, booking: b, busy, run, open }: ItemProps) {
       <div className="bk-heading">
         <small>Solicitud {b.id}</small>
         <span className={'bk-badge ' + (conflict ? 'bk-pending' : 'bk-completed')}>
-          {conflict ? 'Horario ocupado' : 'Disponible'}
+          {conflict ? 'Horario ocupado' : needsReplacement(b) ? 'Reemplazo' : 'Disponible'}
         </span>
       </div>
       <h3>{service(b, state)}</h3>
@@ -489,6 +508,8 @@ function Request({ state, actor, booking: b, busy, run, open }: ItemProps) {
           ? 'Tu identidad debe ser verificada antes de aceptar solicitudes.'
           : conflict
             ? 'Ya tienes un servicio confirmado en este horario.'
+            : needsReplacement(b)
+              ? 'El cliente necesita un reemplazo. Si aceptas, asumirás el servicio en la hora y comuna indicadas.'
             : state.actorId
               ? 'La reserva se asignará a quien acepte primero. Solo entonces podrás ver el contacto del cliente.'
               : 'El primer prestador en aceptar se queda con la reserva. El cliente recibirá una confirmación por correo en la demo.'}
@@ -514,6 +535,7 @@ function Mailbox(props: WithOpen) {
     select(id)
     if (window.matchMedia('(max-width: 760px)').matches) open('request', id)
   }
+  const document = state.documents?.find(item => item.userId === actor.id)
   if (!actor.verified)
     return (
       <>
@@ -526,9 +548,15 @@ function Mailbox(props: WithOpen) {
           </span>
           {state.actorId ? (
             <>
-              <h2>Tu cuenta está en revisión</h2>
-              <p>Cuando el equipo de Atempo apruebe tu registro, aquí podrás ver y aceptar solicitudes.</p>
-              <Hint>Tu registro quedó guardado. No necesitas volver a inscribirte.</Hint>
+              <h2>{document?.status === 'pending' ? 'Tu cuenta está en revisión'
+                : document?.status === 'rejected' ? 'Revisa las observaciones del equipo' : 'Completa la verificación de tu cuenta'}</h2>
+              <p>Para recibir solicitudes necesitas una ficha con horarios y la aprobación de tu documento de prueba.</p>
+              <button className="btn primary" onClick={() => go('documentos')}>
+                {document ? 'Revisar documentos' : 'Ir a documentos'} <ArrowRight size={16} />
+              </button>
+              <button className="bk-link" onClick={() => go('perfil')}>
+                {actor.professional ? 'Editar mi disponibilidad' : 'Completar mi perfil'}
+              </button>
             </>
           ) : (
             <>
@@ -593,7 +621,7 @@ function Mailbox(props: WithOpen) {
                     {b.time} h
                   </span>
                   <small>
-                    {b.id} · Ingreso de {money(net(b))}
+                    {needsReplacement(b) && 'Reemplazo · '}{b.id} · Ingreso de {money(net(b))}
                   </small>
                 </span>
                 <ChevronRight size={18} />
@@ -605,14 +633,24 @@ function Mailbox(props: WithOpen) {
           </section>
         </div>
       ) : (
-        <Empty title={chosenArea ? 'Sin solicitudes en esta comuna' : 'Estás al día'}>
+        <Empty title={chosenArea ? 'Sin solicitudes en esta comuna'
+          : state.actorId && !actor.professional ? 'Define tu disponibilidad' : 'Estás al día'}>
           {chosenArea ? (
             <button className="bk-link" onClick={() => setArea('')}>
               Ver todas las comunas
             </button>
           ) : (
             <>
-              <p>Las nuevas solicitudes aparecerán aquí.</p>
+              {state.actorId ? (
+                <>
+                  <p>{actor.professional
+                    ? 'Aquí verás servicios de tus comunas que coincidan con tus horarios libres.'
+                    : 'Guarda tus servicios, comunas y horario de atención para empezar a recibir solicitudes.'}</p>
+                  <button className="bk-link" onClick={() => go('perfil')}>
+                    {actor.professional ? 'Revisar mi disponibilidad' : 'Completar mi perfil'} <ArrowRight size={16} />
+                  </button>
+                </>
+              ) : <p>Las nuevas solicitudes aparecerán aquí.</p>}
               <button className="bk-link" onClick={() => go('agenda')}>
                 Ir a mi agenda <ArrowRight size={16} />
               </button>
@@ -639,6 +677,7 @@ function History({ state, actor, go, open }: WithOpen) {
         counterpart(b, state, actor)?.name,
         b.date,
         b.time,
+        needsReplacement(b) ? 'reemplazo' : '',
       ].join(' ')
       return normalize(text).includes(normalize(search.trim()))
     })
@@ -725,7 +764,7 @@ function History({ state, actor, go, open }: WithOpen) {
                     ) : b.status === 'cancelled' || expired(b, state) ? (
                       'Sin asignar'
                     ) : (
-                      'Buscando prestador'
+                      needsReplacement(b) ? 'Buscando reemplazo' : 'Buscando prestador'
                     )}
                   </span>
                   <StatusBadge b={b} state={state} />
@@ -917,12 +956,13 @@ function BookingDialog({ dialog, close, ...props }: WithOpen & { dialog: Dialog;
     if (view === 'rate' && b.status === 'completed' && b.rating === null && actor.role === 'client')
       content = <Rating {...item} close={close} />
     if (view === 'contact' && b.status === 'accepted') content = <Contact {...item} />
-    if (view === 'cancel' && active(b)) content = <Confirm {...item} cancel />
+    if (view === 'cancel' && active(b)) content = <Confirm {...item} cancel close={close} />
     if (view === 'complete' && readyToFinish(b, state) && actor.role === 'provider')
-      content = <Confirm {...item} cancel={false} />
+      content = <Confirm {...item} cancel={false} close={close} />
   }
+  const title = view === 'cancel' && b && canWithdraw(b, actor, state) ? '¿Solicitar un reemplazo?' : dialogTitles[view]
   return (
-    <Modal title={content ? dialogTitles[view] : 'Solicitud actualizada'} onClose={close}>
+    <Modal title={content ? title : 'Solicitud actualizada'} onClose={close}>
       {content || <Hint>La solicitud cambió de estado y esta acción ya no está disponible.</Hint>}
       {(view === 'contact' || view === 'rate' || (view === 'profile' && !ownProfile)) && allowed && (
         <button className="bk-link bk-return" onClick={() => open('detail', dialog.id)}>

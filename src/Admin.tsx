@@ -19,6 +19,7 @@ import {
 import type { Area, Booking, ScreenProps, Service, State, User } from './types'
 import { Avatar, dateFromKey, dateLabel, Modal, money, shift } from './ui'
 import './admin.css'
+import Operations from './Operations'
 
 const localDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santiago' })
 const dayOf = (iso: string) => localDay.format(new Date(iso))
@@ -40,7 +41,9 @@ const statuses = {
 export default function Admin(props: ScreenProps & { page: string }) {
   return (
     <div className="admin">
-      {props.page === 'personas' ? (
+      {props.page === 'operacion' && props.state.actorId ? (
+        <Operations {...props} />
+      ) : props.page === 'personas' ? (
         <People {...props} />
       ) : props.page === 'configuracion' ? (
         <Settings {...props} />
@@ -78,7 +81,9 @@ function Overview({ state, run, busy, go }: ScreenProps) {
     })
     .filter((entry) => entry.items.length)
     .sort((a, b) => net(b.pending) - net(a.pending))
-  const pendingCount = state.users.filter((u) => u.role === 'provider' && !u.verified).length
+  const pendingCount = state.actorId
+    ? (state.documents ?? []).filter(doc => doc.status === 'pending').length
+    : state.users.filter((u) => u.role === 'provider' && !u.verified).length
   const period =
     shortDate(start) +
     (start.slice(0, 4) !== end.slice(0, 4) ? ' ' + start.slice(0, 4) : '') +
@@ -139,10 +144,15 @@ function Overview({ state, run, busy, go }: ScreenProps) {
         </div>
       </div>
       {state.actorId && (
-        <p className="adm-row">
-          <CreditCard size={16} />
-          Los montos del piloto son simulados. No se realiza ningún cargo ni transferencia bancaria.
-        </p>
+        <div className="adm-between">
+          <p className="adm-row">
+            <CreditCard size={16} />
+            Montos simulados en pesos chilenos. Los pagos y las transferencias son de prueba.
+          </p>
+          <button className="btn adm-small" onClick={() => go('operacion')}>
+            Ver operación <ChevronRight size={15} />
+          </button>
+        </div>
       )}
       <div className="adm-metrics">
         {metrics.map(({ Icon, title, value, detail }) => (
@@ -165,7 +175,7 @@ function Overview({ state, run, busy, go }: ScreenProps) {
             <dl className="adm-breakdown">
               <dt>Valor de los servicios</dt>
               <dd>{money(total(completed))}</dd>
-              <dt>Comisión de Atempo</dt>
+              <dt>Comisión de Sengo</dt>
               <dd>− {money(total(completed, 'commission'))}</dd>
               <dt>Ya transferido</dt>
               <dd>− {money(net(completed) - net(due))}</dd>
@@ -197,12 +207,14 @@ function Overview({ state, run, busy, go }: ScreenProps) {
             ))}
           </section>
           {pendingCount > 0 && (
-            <button className="panel adm-review" onClick={() => go('personas')}>
+            <button className="panel adm-review" onClick={() => go(state.actorId ? 'revision' : 'personas')}>
               <ShieldCheck size={22} />
               <div className="adm-grow">
-                <strong>{state.actorId ? 'Aprobación de prestadores' : 'Verificación de identidad'}</strong>
+                <strong>{state.actorId ? 'Revisión documental' : 'Verificación de identidad'}</strong>
                 <small>
-                  {pendingCount} {pendingCount === 1 ? 'prestador pendiente' : 'prestadores pendientes'}
+                  {pendingCount} {state.actorId
+                    ? (pendingCount === 1 ? 'solicitud por revisar' : 'solicitudes por revisar')
+                    : (pendingCount === 1 ? 'prestador pendiente' : 'prestadores pendientes')}
                 </small>
               </div>
               <ChevronRight size={18} />
@@ -288,7 +300,7 @@ function Transactions({ charges, state }: { charges: Booking[]; state: State }) 
             <span className={'adm-tag ' + b.status}>
               {b.status === 'pending' && b.date + b.time <= state.today + state.now
                 ? 'Sin asignar'
-                : statuses[b.status]}
+                : b.replacement && b.status === 'pending' ? 'En reemplazo' : statuses[b.status]}
             </span>
             <strong className="adm-money">{money(b.price)}</strong>
             <ChevronDown size={16} />
@@ -333,7 +345,18 @@ const normalize = (s: string) =>
     .toLowerCase()
     .trim()
 const needsReview = (u: User) => u.role === 'provider' && !u.verified
-function People({ state, run, busy }: ScreenProps) {
+const displayAccount = (email: string) =>
+  email.endsWith('@piloto.atempo.invalid') ? '@' + email.split('@')[0] : email
+
+function People({ state, run, busy, go }: ScreenProps) {
+  const reviews = new Map((state.documents ?? []).map(doc => [doc.userId, doc]))
+  const reviewLabel = (userId: string) => {
+    const status = reviews.get(userId)?.status
+    if (status === 'pending') return 'En revisión'
+    if (status === 'rejected') return 'Observada'
+    if (status === 'approved') return 'Por habilitar'
+    return 'Sin documento'
+  }
   const [filter, setFilter] = useState('')
   const [query, setQuery] = useState('')
   const [id, setId] = useState('')
@@ -348,7 +371,7 @@ function People({ state, run, busy }: ScreenProps) {
       (u) =>
         u.role !== 'admin' &&
         (!filter || u.role === filter || (filter === 'review' && needsReview(u))) &&
-        normalize([u.name, u.email, u.phone].join(' ')).includes(normalize(query)),
+        normalize([u.name, displayAccount(u.email), u.phone].join(' ')).includes(normalize(query)),
     )
     .sort(
       (a, b) => Number(needsReview(b)) - Number(needsReview(a)) || a.name.localeCompare(b.name, 'es'),
@@ -367,7 +390,7 @@ function People({ state, run, busy }: ScreenProps) {
               type="search"
               value={query}
               aria-label="Buscar personas"
-              placeholder="Nombre, correo o teléfono"
+              placeholder={state.actorId ? 'Nombre, usuario o teléfono' : 'Nombre, correo o teléfono'}
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
@@ -397,12 +420,12 @@ function People({ state, run, busy }: ScreenProps) {
             <Avatar name={u.name} />
             <div className="adm-grow">
               <strong>{u.name}</strong>
-              <small>{u.email}</small>
+              <small>{displayAccount(u.email)}</small>
             </div>
             {u.role === 'client' ? (
               <span className="adm-tag">Cliente</span>
             ) : needsReview(u) ? (
-              <span className="adm-tag pending">{state.actorId ? 'Por aprobar' : 'Por verificar'}</span>
+              <span className="adm-tag pending">{state.actorId ? reviewLabel(u.id) : 'Por verificar'}</span>
             ) : (
               <span className="adm-tag good">
                 <BadgeCheck size={14} /> Prestador
@@ -414,7 +437,7 @@ function People({ state, run, busy }: ScreenProps) {
       </section>
       {person && (
         <Modal
-          title={needsReview(person) ? (state.actorId ? 'Aprobar prestador' : 'Verificar prestador') : 'Ficha de registro'}
+          title={needsReview(person) ? (state.actorId ? 'Ficha de prestador' : 'Verificar prestador') : 'Ficha de registro'}
           onClose={() => setId('')}
         >
           <div className="admin adm-stack">
@@ -432,8 +455,8 @@ function People({ state, run, busy }: ScreenProps) {
               </div>
             </div>
             <dl className="adm-breakdown adm-info">
-              <dt>Correo</dt>
-              <dd>{person.email}</dd>
+              <dt>{person.email.endsWith('@piloto.atempo.invalid') ? 'Usuario' : 'Correo'}</dt>
+              <dd>{displayAccount(person.email)}</dd>
               <dt>Teléfono</dt>
               <dd>{person.phone}</dd>
               <dt>Nacimiento</dt>
@@ -443,13 +466,23 @@ function People({ state, run, busy }: ScreenProps) {
               <dt>Registro</dt>
               <dd>{dateLabel(dayOf(person.createdAt))}</dd>
             </dl>
-            {needsReview(person) && (
+            {state.actorId && person.role === 'provider' && (
+              <>
+                <p>{person.verified ? 'Prestador habilitado.' : reviewLabel(person.id) + '.'}{' '}
+                  {state.coverage?.some(c => c.userId === person.id)
+                    ? 'Tiene horario y cobertura definidos en su ficha profesional.'
+                    : 'Le falta completar la ficha profesional para ofrecer horarios.'}
+                </p>
+                <button className="btn primary" onClick={() => go('revision')}>
+                  <ShieldCheck size={18} /> Ir a revisión documental
+                </button>
+              </>
+            )}
+            {!state.actorId && needsReview(person) && (
               <>
                 <p>
                   {age >= 18
-                    ? state.actorId
-                      ? 'La edad declarada cumple el requisito. Al aprobar este registro, la persona podrá aceptar solicitudes del piloto. No se validan documentos de identidad.'
-                      : 'Cumple el requisito de edad. Simula la aprobación de identidad para habilitar al prestador. No se consultan documentos reales.'
+                    ? 'Cumple el requisito de edad. Simula la aprobación de identidad para habilitar al prestador. No se consultan documentos reales.'
                     : 'El prestador debe tener al menos 18 años.'}
                 </p>
                 <button
@@ -459,13 +492,13 @@ function People({ state, run, busy }: ScreenProps) {
                     if (
                       await run(
                         { type: 'verify', userId: person.id },
-                        state.actorId ? 'Prestador habilitado en el piloto' : 'Prestador verificado y habilitado',
+                        'Prestador verificado y habilitado',
                       )
                     )
                       setId('')
                   }}
                 >
-                  <ShieldCheck size={18} /> {state.actorId ? 'Habilitar prestador' : 'Aprobar verificación'}
+                  <ShieldCheck size={18} /> Aprobar verificación
                 </button>
               </>
             )}
@@ -542,7 +575,7 @@ function Settings({ state, run, busy }: ScreenProps) {
       <section className="panel adm-section adm-fee">
         <Percent size={20} />
         <div className="adm-grow">
-          <h2>Comisión de Atempo · {state.fee}%</h2>
+          <h2>Comisión de Sengo · {state.fee}%</h2>
           <p>Se descuenta del precio fijo antes de pagar al prestador.</p>
         </div>
         <button className="btn adm-small" onClick={() => setEditor({ kind: 'fee' })}>

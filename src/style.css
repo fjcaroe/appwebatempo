@@ -6,14 +6,14 @@
   font-display: swap;
 }
 :root {
-  --ink: #161b34;
-  --muted: #667088;
-  --line: #e2e5ee;
-  --blue: #4747e8;
-  --tint: #f0f1ff;
-  --green: #08775a;
-  --bg: #f6f7fb;
-  --shadow: 0 3px 8px #222a5a05, 0 1px 2px #222a5a03;
+  --ink: #152e26;
+  --muted: #566b62;
+  --line: #dae4de;
+  --blue: #126046;
+  --tint: #e6f3eb;
+  --green: #11633f;
+  --bg: #f5f7f3;
+  --shadow: 0 3px 8px #0f3d2b05, 0 1px 2px #0f3d2b03;
   color: var(--ink);
   background: var(--bg);
   font:
@@ -140,7 +140,7 @@ a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 3px solid #9293f8;
+  outline: 3px solid #9fbeaf;
   outline-offset: 2px;
 }
 svg.lucide {
@@ -171,7 +171,7 @@ main.wrap {
   align-items: center;
   justify-content: center;
   gap: 9px;
-  border: 1px solid #d9deea;
+  border: 1px solid #dae3dc;
   border-radius: 10px;
   background: white;
   min-height: 43px;
@@ -183,7 +183,7 @@ main.wrap {
 }
 .btn:not(:disabled):hover,
 .icon-btn:not(:disabled):hover {
-  background: #f3f4fc;
+  background: #f0f9f2;
   color: var(--blue);
 }
 .btn.primary {
@@ -192,10 +192,10 @@ main.wrap {
   border-color: var(--blue);
 }
 .btn.primary:not(:disabled):hover {
-  background: #3535ce;
+  background: #0b4832;
   color: white;
-  border-color: #3535ce;
-  box-shadow: 0 3px 8px #3333ab22;
+  border-color: #0b4832;
+  box-shadow: 0 3px 8px #24675522;
 }
 .btn.danger {
   color: white;
@@ -215,10 +215,10 @@ main.wrap {
   display: inline-grid;
   place-items: center;
   border-radius: 50%;
-  color: #373e56;
+  color: #1c4a38;
 }
 .icon-btn:disabled {
-  color: #c3c9d5;
+  color: #b6d5c6;
 }
 .field {
   display: flex;
@@ -231,7 +231,7 @@ main.wrap {
 .input {
   display: block;
   background: white;
-  border: 1px solid #d9deea;
+  border: 1px solid #dae3dc;
   padding: 11px 12px;
   border-radius: 10px;
   min-height: 44px;
@@ -241,7 +241,7 @@ main.wrap {
   font-size: 14px;
 }
 .input::placeholder {
-  color: #8b93a9;
+  color: #6da894;
 }
 .loading {
   margin: auto;
@@ -289,7 +289,7 @@ main.wrap {
   position: relative;
   white-space: nowrap;
   font-weight: 535;
-  color: #5a6279;
+  color: #307361;
 }
 .bar-inner nav button[aria-current],
 .bar-inner nav button:hover {
@@ -322,11 +322,11 @@ main.wrap {
 }
 .role-button {
   font-size: 13.5px;
-  color: #393c68;
+  color: #22503e;
   font-weight: 550;
   padding: 9px 13px;
-  background: #f5f6fc;
-  border: 1px solid #e6e8f1;
+  background: #f2fbf4;
+  border: 1px solid #e4ede6;
 }
 .role-button svg:first-child {
   color: var(--blue);
@@ -360,9 +360,9 @@ main.wrap {
   border-radius: 50%;
   justify-content: center;
   letter-spacing: -0.025em;
-  color: #3836b5;
+  color: #2a6d5b;
   font-weight: 640;
-  background: #e5e6ff;
+  background: #e8f1ea;
 }
 .menu-wrap {
   position: relative;
@@ -376,7 +376,7 @@ main.wrap {
   padding: 9px;
   border: 1px solid var(--line);
   border-radius: 15px;
-  box-shadow: 0 16px 56px #171b4121;
+  box-shadow: 0 16px 56px #052c1a21;
   z-index: 10;
 }
 .drop button,
@@ -441,7 +441,7 @@ footer button {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #4f5872;
+  color: #276a58;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -457,10 +457,10 @@ footer button:hover {
   color: var(--ink);
   background: white;
   border-radius: 20px;
-  box-shadow: 0 25px 110px #171d4633;
+  box-shadow: 0 25px 110px #052f1d33;
 }
 .dialog::backdrop {
-  background: #11183460;
+  background: #05251360;
   backdrop-filter: blur(3px);
 }
 .dialog-body {
@@ -510,7 +510,7 @@ footer button:hover {
 }
 .tabs button[aria-pressed='true'] {
   background: white;
-  box-shadow: 0 1px 4px #22224419;
+  box-shadow: 0 1px 4px #05332119;
   color: var(--blue);
 }
 .help section,
@@ -582,12 +582,12 @@ footer button:hover {
   align-items: center;
   gap: 11px;
   border: 0;
-  background: #182344;
+  background: #05301e;
   color: white;
   padding: 14px 18px;
   font-size: 14px;
   border-radius: 12px;
-  box-shadow: 0 8px 24px #20224222;
+  box-shadow: 0 8px 24px #05322022;
 }
 .toast:popover-open {
   display: flex;
@@ -740,3 +740,6 @@ footer button:hover {
     }
   }
 }
+
+.bar-inner nav button[aria-current]:after{background:#ef7a29}
+.brand {color:#0b4330;letter-spacing:-.045em}

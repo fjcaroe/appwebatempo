@@ -5,7 +5,7 @@ import { PilotAccess } from './PilotAccess'
 import type { State, ResponseData } from './types'
 
 class SessionError extends Error {}
-const networkError = 'No pudimos conectar con Atempo. Revisa tu conexión y vuelve a intentar.'
+const networkError = 'No pudimos conectar con Sengo. Revisa tu conexión y vuelve a intentar.'
 async function post<T>(path: string, payload: object = {}): Promise<T> {
   const response = await fetch('/pilot/' + path, {
     method: 'POST',
@@ -33,7 +33,7 @@ function Portal() {
     setInitial(undefined)
     setEmail(undefined)
     history.replaceState(null, '', '/')
-    document.title = 'Atempo · Acceso'
+    document.title = 'Sengo · Acceso'
   }
   function expire() {
     reset()

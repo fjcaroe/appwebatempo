@@ -1,0 +1,94 @@
+.rc-choices:has(.av-current) .rc-details {
+  padding-bottom: 19px;
+  border: 0;
+}
+.av-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 13px 18px;
+  background: #eef7f2;
+  color: #164833;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.av-current > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.av-current strong {
+  font-weight: 640;
+  overflow-wrap: anywhere;
+}
+.av-current span {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.av-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  background: transparent;
+  font-size: 13.5px;
+  font-weight: 620;
+  color: #105b3e;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.av-jump svg {
+  flex-shrink: 0;
+}
+.av-jump:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.av-empty {
+  display: grid;
+  gap: 9px;
+  color: #673b1a;
+  background: #fff5ea;
+  padding-block: 19px;
+}
+.av-empty strong {
+  font-size: 16px;
+}
+.av-empty > p {
+  font-size: 13px;
+}
+.rc-ticket p.av-no-slot {
+  color: #814715;
+  padding-block: 14px 24px;
+  font-weight: 550;
+}
+.av-current + .rc-when .rc-days button[aria-current='date']:disabled {
+  color: #919f99;
+  font-weight: 500;
+}
+.av-current + .rc-when .rc-days button[aria-current='date']:disabled::after {
+  background: #cf7b36;
+}
+.av-current + .rc-when .rc-days button:enabled:not([aria-pressed='true']) {
+  color: #115a41;
+  font-weight: 590;
+  background: #eef7f2;
+}
+.av-current + .rc-when .rc-days button:enabled:not([aria-pressed='true']):hover {
+  background: #d3ebda;
+}
+@media (max-width: 665px) {
+  .av-current {
+    gap: 3px;
+    padding: 14px 16px 10px;
+  }
+  .av-current > div {
+    flex-basis: 100%;
+  }
+  .av-jump {
+    min-height: 42px;
+  }
+}

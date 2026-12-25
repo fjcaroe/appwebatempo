@@ -15,8 +15,8 @@ const security = {
   'Content-Security-Policy': "default-src 'none'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:",
 }
 
-const apiNames = new Set(['login','signup','recover','logout','state','action'])
-const actions = new Set(['professional','register','book','cancel','accept','complete','rate','read','fee','service','area','payout','verify'])
+const apiNames = new Set(['login','signup','recover','logout','state','action','password'])
+const actions = new Set(['professional','register','book','cancel','accept','complete','rate','read','fee','service','area','payout','document','documentView','documentReview'])
 const json = (res,status,body) => {
   const data = Buffer.from(JSON.stringify(body))
   res.writeHead(status,{...security,'Content-Type':'application/json; charset=utf-8','Content-Length':data.length}).end(data)
@@ -44,7 +44,7 @@ async function input(req,limit) {
     chunks.push(chunk)
   }
   const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  if (size > 16384 && body?.type !== 'professional') throw new RangeError()
+  if (size > (body?.type==='document' ? 410000 : body?.type==='professional' ? 98304 : 16384)) throw new RangeError()
   return body
 }
 
@@ -53,9 +53,9 @@ function createApi({url,key,origin,request=fetch,signupOpen=false}){
   if(!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url)
      || !/^sb_publishable_[a-zA-Z0-9_-]{12,}$/.test(key)
      || !/^https:\/\/[a-z0-9.-]+$/.test(origin)) throw Error('Configuración incompleta de Atempo.')
-  async function supabase(path,payload,access=''){
+  async function supabase(path,payload,access='',method=payload===undefined?'GET':'POST'){
     const reply=await request(url+path,{
-      method:payload===undefined?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(path.startsWith('/functions/') ? 20000 : 10000),
+      method,redirect:'error',signal:AbortSignal.timeout(path.startsWith('/functions/') ? 20000 : 10000),
       headers:{apikey:key,'Content-Type':'application/json',...(access ? {Authorization:'Bearer '+access} : {})},
       body:payload===undefined ? undefined : JSON.stringify(payload)
     })
@@ -77,9 +77,9 @@ function createApi({url,key,origin,request=fetch,signupOpen=false}){
   return async(req,res,name)=>{
     if(req.method!=='POST')return fail(res,405,'Usa POST.')
     if(req.headers.origin!==origin || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))
-      return fail(res,403,'Abre Atempo en su dirección oficial.')
+      return fail(res,403,'Abre Sengo en su dirección oficial.')
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return fail(res,415,'Se requiere JSON.')
-    const limit = name==='action' ? 98304 : 16384
+    const limit = name==='action' ? 410000 : 16384
     if(Number(req.headers['content-length'])>limit)return fail(res,413,'Solicitud demasiado grande.')
     let body
     try {body=await input(req,limit)}catch(err){return fail(res,err instanceof RangeError?413:400,'Revisa la solicitud.')}
@@ -136,6 +136,22 @@ function createApi({url,key,origin,request=fetch,signupOpen=false}){
       return json(res,200,{ok:true})
     }
     if(!access&&!refresh)return fail(res,401,denied)
+    if(name==='password'){
+      // La clave la elige el administrador desde su sesión autenticada de QA.
+      if(!access || !req.headers['x-atempo-profile'])return fail(res,401,denied)
+      const next=body.password
+      if(typeof next!=='string' || Array.from(next).length<14 || Buffer.byteLength(next)>72 || next.includes('\0'))
+        return fail(res,400,'Usa una clave de 14 caracteres o más y hasta 72 bytes.')
+      const identity=await supabase('/rest/v1/rpc/atempo_state',{},access)
+      if(!identity.ok)return fail(res,identity.status===401 ? 401 : 503,'Actualiza la página e inténtalo otra vez.')
+      const id=identity.data?.actorId
+      if(id!==req.headers['x-atempo-profile'] || !identity.data?.users?.some(u=>u.id===id && u.role==='admin'))
+        return fail(res,403,'Solo puede cambiarla el titular de la cuenta administrativa.')
+      if(!withinLimit('clave:'+id))return fail(res,429,'Vuelve a intentar en un minuto.')
+      const changed=await supabase('/auth/v1/user',{password:next},access,'PUT')
+      if(!changed.ok||changed.data?.id!==id)return fail(res,400,'No pudimos guardar la clave. Usa una diferente o vuelve a ingresar.')
+      return json(res,200,{ok:true})
+    }
     if(name==='action' && (!actions.has(body.type)||Object.hasOwn(body,'actorId')))return fail(res,400,'Acción no permitida.')
     const expected = req.headers['x-atempo-profile']
     function checkProfile() {
@@ -201,7 +217,7 @@ export function createPreview(config) {
     const path=req.url.split('?',1)[0]
     if(api && path.startsWith('/pilot/') && apiNames.has(path.slice(7))){
       try {return await api(req,res,path.slice(7))}
-      catch {if(!res.headersSent)return fail(res,503,'No pudimos conectar con Atempo. Inténtalo nuevamente.')}
+      catch {if(!res.headersSent)return fail(res,503,'No pudimos conectar con Sengo. Inténtalo nuevamente.')}
       return
     }
     if(!files.has(path))return res.writeHead(404,security).end()

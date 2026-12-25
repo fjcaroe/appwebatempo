@@ -17,6 +17,7 @@ import {
   LayoutDashboard,
   Mail,
   LogOut,
+  KeyRound,
   RefreshCcw,
   RotateCcw,
   UserRound,
@@ -29,6 +30,8 @@ import { Avatar, Modal, shift } from './ui'
 import type { Action, ResponseData, Role, ScreenProps, State, User } from './types'
 import Reserve from './Reserve'
 import Admin from './Admin'
+import Documents from './Documents'
+import AdminKey from './AdminKey'
 import Bookings from './Bookings'
 import Professional from './Professional'
 import { offlineState, offlineAction } from './offline'
@@ -52,13 +55,13 @@ function saveSession(key: string, value: string) {
 }
 const menus = {
   client: { reservar: 'Nueva reserva', reservas: 'Mis reservas' },
-  provider: { bandeja: 'Bandeja', agenda: 'Mi agenda', ingresos: 'Ingresos', ...(typeof PILOT !== 'undefined' && PILOT ? { perfil: 'Perfil' } : {}) },
-  admin: { resumen: 'Resumen', personas: 'Personas', configuracion: 'Configuración' },
+  provider: { bandeja: 'Bandeja', agenda: 'Mi agenda', ingresos: 'Ingresos', ...(typeof PILOT !== 'undefined' && PILOT ? { perfil: 'Perfil', documentos: 'Documentos' } : {}) },
+  admin: { resumen: 'Resumen', ...(typeof PILOT !== 'undefined' && PILOT ? { operacion:'Operación', revision:'Revisión' } : {}), personas: 'Personas', configuracion: 'Configuración' },
 }
 const roles = { client: 'Cliente', provider: 'Prestador', admin: 'Administración' }
 const roleIcons = { client: UserRound, provider: BriefcaseBusiness, admin: LayoutDashboard }
 const roleList: Role[] = ['client', 'provider', 'admin']
-type Overlay = 'roles' | 'profile' | 'notices' | 'register' | 'help' | 'reset' | 'people' | null
+type Overlay = 'password' | 'roles' | 'profile' | 'notices' | 'register' | 'help' | 'reset' | 'people' | null
 const firstPage = (r: Role) => Object.keys(menus[r])[0]
 const stored = (r: Role) => readSession('atempo.' + r)
 const findActor = (users: User[], role: Role) =>
@@ -306,7 +309,7 @@ export function App({ pilot }: { pilot?: Pilot }) {
   }, [role])
   useEffect(() => {
     document.title =
-      (Object.entries(menus[role]).find(([k]) => k === page)?.[1] ?? roles[role]) + ' · Atempo'
+      (Object.entries(menus[role]).find(([k]) => k === page)?.[1] ?? roles[role]) + ' · Sengo'
   }, [role, page])
   useEffect(() => {
     const close = (e: Event) => {
@@ -329,7 +332,7 @@ export function App({ pilot }: { pilot?: Pilot }) {
         <img src="/mark.svg" alt="" width="46" />
         {offline ? (
           <>
-            <p>No se pudo conectar con Atempo.</p>
+            <p>No se pudo conectar con Sengo.</p>
             <button className="btn" onClick={refresh}>
               Reintentar
             </button>
@@ -444,16 +447,18 @@ export function App({ pilot }: { pilot?: Pilot }) {
           <button
             className="brand"
             translate="no"
-            aria-label="Atempo, inicio"
+            aria-label="Sengo, inicio"
             onClick={() => go(firstPage(role))}
           >
             <img src="/mark.svg" width="36" height="34" alt="" />
-            Atempo
+            Sengo
           </button>
-          <nav aria-label="Principal">
+          <nav className={pilot && role!=='client'?'wide-nav':''} aria-label="Principal">
             {Object.entries(menus[role]).map(([key, name]) => (
               <button key={key} aria-current={page === key ? 'page' : undefined} onClick={() => go(key)}>
                 {name}
+                {key==='revision' && !!state.documents?.some(d=>d.status==='pending') &&
+                  <span className="pending-count">{state.documents.filter(d=>d.status==='pending').length}</span>}
               </button>
             ))}
           </nav>
@@ -534,6 +539,7 @@ export function App({ pilot }: { pilot?: Pilot }) {
                     </span>
                   </div>
                   <hr />
+                  {pilot && actor.role==='admin' && <button onClick={()=>setOverlay('password')}><KeyRound size={18}/>Mi contraseña</button>}
                   {pilot ? (
                     <button disabled={busy} onClick={pilot.onLogout}><LogOut size={18} /> Cerrar sesión</button>
                   ) : <>
@@ -572,7 +578,9 @@ export function App({ pilot }: { pilot?: Pilot }) {
             Sin conexión. Reintentar
           </button>
         )}
-        {role === 'admin' ? (
+        {pilot && (role==='admin' && page==='revision' || role==='provider' && page==='documentos') ? (
+          <Documents {...props} />
+        ) : role === 'admin' ? (
           <Admin {...props} />
         ) : pilot && actor.role === 'provider' && page === 'perfil' ? (
           <Professional {...props} />
@@ -589,17 +597,18 @@ export function App({ pilot }: { pilot?: Pilot }) {
       </main>
       <footer className="wrap">
         {pilot ? <>
-          <span>Atempo · Piloto compartido · Pagos simulados</span>
+          <span>Sengo · Piloto compartido · Pagos simulados</span>
           <button onClick={pilot.onLogout} disabled={busy}><LogOut size={15} />Cerrar sesión</button>
         </> : <>
         {location.pathname.startsWith('/demo') && <a href="/">Volver al piloto</a>}
-        <span>Atempo · {PORTABLE && window.location.protocol === 'file:' ? 'Demo sin conexión' : 'Entorno de demostración'}</span>
+        <span>Sengo · {PORTABLE && window.location.protocol === 'file:' ? 'Demo sin conexión' : 'Entorno de demostración'}</span>
         <button onClick={() => setOverlay('register')}>
           <UserRoundPlus size={15} />
           Crear cuenta
         </button>
         </>}
       </footer>
+      {pilot && actor.role==='admin' && overlay==='password' && <AdminKey actor={actor} close={()=>setOverlay(null)} />}
       {overlay === 'notices' && (
         <Modal title="Notificaciones" onClose={() => setOverlay(null)}>
           <div className="notices">
@@ -612,7 +621,7 @@ export function App({ pilot }: { pilot?: Pilot }) {
               </div>
             )}
             {notices.map((n) => (
-              <button key={n.id} onClick={() => viewBooking(n.bookingId)}>
+              <button key={n.id} disabled={!!pilot&&!state.bookings.some(b=>b.id===n.bookingId)} onClick={() => viewBooking(n.bookingId)}>
                 <span>
                   <strong>{n.subject}</strong>
                   <p>{n.body}</p>
@@ -636,7 +645,7 @@ export function App({ pilot }: { pilot?: Pilot }) {
         </Modal>
       )}
       {overlay === 'help' && (
-        <Modal title="Cómo funciona Atempo" onClose={() => setOverlay(null)}>
+        <Modal title="Cómo funciona Sengo" onClose={() => setOverlay(null)}>
           <Help shared={!!pilot} />
         </Modal>
       )}

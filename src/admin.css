@@ -231,8 +231,8 @@
   color: #117552;
 }
 .admin .adm-tag.cancelled {
-  background: #f0f1f6;
-  color: #525c6f;
+  background: #ecf5ee;
+  color: #286b59;
 }
 .admin .adm-tag.pending {
   background: #fff4d9;
@@ -341,7 +341,7 @@
   display: flex;
   width: 40px;
   height: 22px;
-  background: #b6bdcb;
+  background: #aac9ba;
   border-radius: 16px;
   padding: 3px;
   transition: background 0.15s;

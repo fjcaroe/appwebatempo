@@ -164,7 +164,7 @@ export default function Professional({ state, actor, run, busy }: ScreenProps) {
   return (
     <section className="pro">
       <h1>Mi perfil profesional</h1>
-      <p>Esta información acompaña las reservas que aceptes.</p>
+      <p>Tus servicios, comunas y horarios determinan qué solicitudes llegan a tu bandeja.</p>
       <div className="pro-layout">
         <form onSubmit={submit} className="panel pro-form" aria-busy={disabled}>
           <fieldset disabled={disabled} className="pro-block">
@@ -216,8 +216,8 @@ export default function Professional({ state, actor, run, busy }: ScreenProps) {
               update={areaIds => update({ areaIds })} />
           </fieldset>
           <fieldset disabled={disabled} className="pro-block">
-            <legend>Horario habitual</legend>
-            <small>La disponibilidad es informativa. Puedes seguir aceptando solicitudes fuera de este horario.</small>
+            <legend>Disponibilidad semanal</legend>
+            <small>Una vez aprobado tu perfil, solo recibirás solicitudes dentro de esta franja, en hora de Santiago. Los cambios no modifican las reservas ya confirmadas.</small>
             <div className="pro-options pro-days" role="group" aria-label="Días de atención">
               {dayNames.map((name, i) =>
                 <button type="button" key={name} aria-label={name} aria-pressed={form.days.includes(i + 1)}
@@ -257,8 +257,8 @@ export default function Professional({ state, actor, run, busy }: ScreenProps) {
           </div>
           <div className="pro-status">
             {actor.verified
-              ? <><BadgeCheck size={18} />Prestador habilitado</>
-              : <><Clock3 size={18} />Puedes editar tu perfil mientras Atempo revisa tu cuenta.</>}
+              ? <><BadgeCheck size={18} />{actor.professional ? 'Disponibilidad activa' : 'Guarda tu perfil para activar la disponibilidad.'}</>
+              : <><Clock3 size={18} />La disponibilidad se activa cuando Sengo aprueba tu documento de prueba.</>}
           </div>
         </aside>
       </div>
