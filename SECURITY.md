@@ -1,4 +1,4 @@
-# Atempo · Seguridad del piloto
+# Sengo · Seguridad del piloto
 
 La ruta principal del dominio de QA es multiusuario. La demo pública en `/demo` y el servidor local son independientes. Solo se admiten datos ficticios en esta etapa.
 
@@ -17,7 +17,14 @@ La ruta principal del dominio de QA es multiusuario. La demo pública en `/demo`
 - La web genera un código aleatorio de 16 bytes con Web Crypto. El servidor de Supabase conserva un resumen SHA-256 asociado al alias, separado de los perfiles. El código se intercambia mediante una actualización condicional atómica. Ni el código ni la clave se escriben en almacenamiento local. Usa un gestor de contraseñas. Un código perdido no puede volver a mostrarse.
 - La función atempo-access usa la API administrativa de Auth dentro de Supabase exclusivamente para crear identidades sintéticas y cambiar contraseñas con respaldo válido. No acepta un UUID del navegador. El servicio de reservas usa la sesión del usuario. Las cuentas previas y las administrativas quedan fuera de la recuperación por alias.
 - Tras un cambio de clave se verifica la generación del token y la vigencia de la sesión en cada operación de agenda. La sustitución del código y la actualización de Auth involucran dos servicios. Ante un corte conserva ambos códigos hasta comprobar la nueva clave. Si el alta queda sin respaldo, revisa la vinculación en Supabase con el titular. Nunca pidas el código al usuario.
-- La ficha admite una fotografía JPEG recortada y recodificada por la interfaz. PostgreSQL limita tamaño y marcadores, sin análisis antivirus. Los servicios, días, horas y comunas son descriptivos. La visualización exige ser el propietario o un cliente asociado por una reserva aceptada o completada.
+- La ficha admite una fotografía JPEG recortada y recodificada por la interfaz. PostgreSQL limita tamaño y marcadores, sin análisis antivirus. El servicio, la comuna y la jornada limitan la asignación de solicitudes. La visualización exige ser el propietario o un cliente asociado por una reserva aceptada o completada.
+
+## Administración y documentos en QA
+
+- El cambio de contraseña desde el panel verifica sesión, origen, identificador de perfil y rol en el servidor. Usa el token del titular para actualizar su propia cuenta. El alta pública no habilita el rol de administrador. Antes de producción hay que incorporar reautenticación y MFA.
+- Las muestras se recodifican a JPEG en el navegador. La base valida tamaño, codificación y marcadores. Estos controles no certifican el contenido ni permiten usar documentación real. Usa la opción de muestra ficticia.
+- La respuesta habitual solo incluye metadatos. El acceso a la imagen requiere una consulta de administración sobre una solicitud pendiente. La decisión exige una vista previa registrada por el mismo administrador en los últimos veinte minutos. El expediente conserva el dictamen, fecha, autor y motivo de observaciones. El campo de imagen se pone a NULL al resolver. Las copias de respaldo y los expedientes pendientes requieren su propia política de retención.
+- La disponibilidad se calcula por bloques en hora de Santiago. Las reservas pendientes aún no ocupan un turno de prestador. La primera aceptación válida lo ocupa. La búsqueda de reemplazo excluye a quienes renunciaron a ese encargo. Los exportables de operación omiten datos de contacto e imágenes.
 
 ## Demostración y desarrollo local
 

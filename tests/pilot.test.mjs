@@ -23,7 +23,7 @@ function assertPublic(body) {
   }
 }
 
-async function pilot(t, signupOpen = false) {
+async function pilot(t, signupOpen = false, actorRole = 'client') {
   const calls = []
   // El único transporte HTTP real de estas pruebas es el servidor en loopback.
   const request = async (target, opts) => {
@@ -31,7 +31,7 @@ async function pilot(t, signupOpen = false) {
     if (endpoint.origin !== url) throw new Error('Destino no previsto')
     const path = endpoint.pathname + endpoint.search
     const headers = new Headers(opts.headers)
-    calls.push({ path, headers, body: opts.body && JSON.parse(opts.body) })
+    calls.push({ path, method: opts.method, headers, body: opts.body && JSON.parse(opts.body) })
     if (path === '/functions/v1/atempo-access') {
       const {mode,recoveryCode} = calls.at(-1).body
       if(mode === 'recover' && recoveryCode !== 'b'.repeat(32)) return Response.json({code:'mismatch'}, { status:400 })
@@ -40,7 +40,10 @@ async function pilot(t, signupOpen = false) {
     if (path === '/auth/v1/token?grant_type=password') {
       return Response.json({ access_token: access, refresh_token: refresh, expires_in: 3600, user: account })
     }
-    if (path === '/rest/v1/rpc/atempo_state') return Response.json(state)
+    if (path === '/rest/v1/rpc/atempo_state') return Response.json({
+      ...state, users: [{...state.users[0],role:actorRole}]
+    })
+    if (path === '/auth/v1/user' && opts.method === 'PUT') return Response.json(account)
     if (path === '/rest/v1/rpc/atempo_act') return Response.json({ state, id: 'AT-101' })
     if (endpoint.pathname === '/auth/v1/logout') return new Response(null, { status: 204 })
     return Response.json({ error: 'Ruta inesperada' }, { status: 404 })
@@ -213,4 +216,43 @@ test('Solo la ficha admite una carga mayor y siempre con sesión',async t=>{
   assert.equal((await post('/pilot/action',body,cookie)).status,200)
   assert.equal((await post('/pilot/action',{...body,type:'rate'},cookie)).status,413)
   assert.equal((await post('/pilot/action',{type:'professional',profile:{photo:'b'.repeat(100000)}},cookie)).status,413)
+})
+
+test('Solo la cuenta administrativa activa puede cambiar su propia clave desde el panel', async t => {
+  const admin = await pilot(t, true, 'admin')
+  const member = await pilot(t, true)
+  const session = await admin.login()
+  const header = { 'X-Atempo-Profile': account.id }
+  const change = (client, cookie, data = credentials, profile = header) =>
+    client.post('/pilot/password', data, cookie, origin, profile)
+  assert.equal((await change(admin, '')).status, 401)
+  assert.equal((await change(admin, session, {password:'breve'})).status, 400)
+  assert.equal((await change(admin, session, {password:'á'.repeat(37)})).status, 400)
+  assert.equal((await change(admin, session, credentials, {'X-Atempo-Profile':'other'})).status, 403)
+  assert.equal((await change(member, await member.login())).status, 403)
+  assert.ok(!member.calls.some(c=>c.path==='/auth/v1/user'))
+  const res = await change(admin,session)
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(),{ok:true})
+  const updates = admin.calls.filter(c=>c.path==='/auth/v1/user')
+  assert.equal(updates.length,1)
+  assert.equal(updates[0].method,'PUT')
+  assert.equal(updates[0].headers.get('authorization'),'Bearer '+access)
+  assert.deepEqual(updates[0].body,{password:credentials.password})
+})
+
+test('La pasarela reserva el límite ampliado para la muestra y deshabilita el alta directa', async t => {
+  const {post,login,calls} = await pilot(t)
+  const cookie = await login()
+  const submit = data => post('/pilot/action', data, cookie)
+  const doc = { type:'document', image:'a'.repeat(240000), sample:true }
+  assert.equal((await submit({type:'verify'})).status,400)
+  assert.equal((await submit({...doc,type:'documentReview'})).status,413)
+  assert.equal((await submit({...doc,image:'b'.repeat(410000)})).status,413)
+  assert.equal((await submit({...doc,actorId:account.id})).status,400)
+  assert.equal((await submit(doc)).status,200)
+  assert.equal((await submit({type:'documentView',id:'fixture'})).status,200)
+  assert.equal((await submit({type:'documentReview',id:'fixture',decision:'approved'})).status,200)
+  assert.deepEqual(calls.filter(c=>c.path.endsWith('atempo_act')).map(c=>c.body.payload.type),
+    ['document','documentView','documentReview'])
 })

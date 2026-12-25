@@ -1,4 +1,4 @@
-# Atempo
+# Sengo · piloto web
 
 Agenda web para solicitar un servicio de precio fijo y asignarlo al primer prestador verificado que acepte. Incluye vistas de cliente, prestador y administración para presentar el flujo completo en una reunión.
 
@@ -10,9 +10,9 @@ El piloto comparte una agenda persistente en PostgreSQL. Las reservas, los aviso
 
 1. Abre [Crear cuenta](https://atempo-qa.stepsapp.cl/#registro) y elige un usuario único de 4 a 24 caracteres y una clave exclusiva de al menos 12 caracteres.
 2. Guarda el código de recuperación en un gestor de contraseñas. Confirma los últimos seis caracteres y pulsa **Crear cuenta**. No compartas el código con el equipo.
-3. Completa un perfil con datos ficticios. Elige **Cliente** para reservar o **Prestador** para preparar tu ficha de servicios desde **Perfil**. La aprobación de prestadores sigue siendo manual. Para representar ambos roles, crea dos cuentas distintas.
+3. Completa un perfil con datos ficticios. Elige **Cliente** para reservar o **Prestador** para preparar tu ficha de servicios desde **Perfil**. En **Documentos** pulsa **Usar muestra ficticia**, confirma el contenido y envía la solicitud de revisión. Para representar ambos roles, crea dos cuentas distintas.
 4. Para volver usa tu nombre de usuario y clave. [Recupera el acceso](https://atempo-qa.stepsapp.cl/#recuperar) con el código completo, una nueva contraseña y un nuevo respaldo. El código anterior deja de servir. Si pierdes ambos factores no hay recuperación automática.
-5. Las cuentas de prueba creadas a mano con correo antes de esta versión pueden seguir iniciando sesión por correo. La recuperación por código aplica a los nuevos alias. No se verifica un buzón, teléfono ni documento.
+5. Las cuentas de prueba creadas a mano con correo antes de esta versión pueden seguir iniciando sesión por correo. La recuperación por código aplica a los nuevos alias. El respaldo no acredita la identidad civil ni la propiedad de un buzón o teléfono.
 
 ## Cómo abrir la demo en local
 
@@ -24,7 +24,7 @@ npm test
 npm start
 ```
 
-Abre [Atempo en este equipo](http://127.0.0.1:4173/). El servidor escucha únicamente en la interfaz local. Para reconstruir e iniciar en un solo paso, usa `npm run demo`. Puedes cambiar el puerto con la variable `PORT`.
+Abre [Sengo en este equipo](http://127.0.0.1:4173/). El servidor escucha únicamente en la interfaz local. Para reconstruir e iniciar en un solo paso, usa `npm run demo`. Puedes cambiar el puerto con la variable `PORT`.
 
 | Versión | Cómo usarla | Dónde guarda los cambios |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ Las versiones son independientes. El archivo portátil se genera con datos sint�
 
 ## Piloto con cuenta en Cloud Run
 
-1. Ejecuta una vez las migraciones de [supabase/migrations](supabase/migrations) en orden numérico como propietario. En una base existente, aplica únicamente las pendientes. Los archivos de [supabase/tests](supabase/tests) comprueban la privacidad con datos transaccionales y terminan con rollback.
+1. Ejecuta una vez las migraciones de [supabase/migrations](supabase/migrations) en orden numérico como propietario. En una base existente, aplica únicamente las pendientes. Instala 004 y 005 juntas antes de probar el nuevo panel. Después de 005 ejecuta [documents.sql](supabase/tests/documents.sql) y [availability.sql](supabase/tests/availability.sql) en QA. Ambas pruebas revierten sus datos de muestra. Las pruebas pilot.sql y professional.sql documentan el contrato previo de 001 y 002, respectivamente.
 2. Configura el servicio con `ATEMPO_ORIGIN` (la URL HTTPS canónica sin barra final), `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY`. Utiliza solo la clave publicable. Sin las tres variables el servidor solo ofrece la demo si todas están ausentes. Una configuración parcial impide el arranque.
 3. Despliega [atempo-access](supabase/functions/atempo-access/index.ts) en el mismo proyecto Supabase. La función usa los permisos de servidor que proporciona el entorno de Supabase. No copies esos secretos a Cloud Run. Habilita la interfaz de registro y recuperación con `ATEMPO_SIGNUP=open` en QA. Limita también la función de Supabase si necesitas cerrar las altas. El ajuste de la interfaz por sí solo no la despublica.
 4. Inicia sesión en el dominio del piloto. Completa el perfil de cliente o prestador. Para comparar las dos cuentas usa dos perfiles de navegador distintos. Las pestañas normales comparten sesión. Los cambios se consultan al volver a la ventana y cada 15 segundos mientras está visible.
@@ -49,9 +49,19 @@ where p.id='<UUID verificado>'::uuid and p.role='client'
 returning id, role;
 ```
 
-El prestador puede completar título, presentación, experiencia, servicios, comunas, días, horas y foto opcional. La disponibilidad es informativa. La ficha aparece para el cliente que tenga reservas aceptadas o completadas con ese prestador.
+El prestador puede completar título, presentación, experiencia, servicios, comunas, días, horas y foto opcional. La agenda exige fichas aprobadas, servicio y comuna activos, hora dentro de la jornada y ausencia de otra reserva aceptada o completada en ese bloque. La ficha aparece para el cliente que tenga reservas aceptadas o completadas con ese prestador.
 
-La administración aprueba a cada prestador desde **Personas**. El cliente solicita un servicio y un prestador habilitado lo acepta. La bandeja oculta el contacto hasta la asignación. El cliente puede ver el aviso en la campana y cancelar. La finalización está disponible al terminar el bloque en hora chilena. Solo la demo permite anticiparla.
+Desde el avatar de **Administración** elige **Mi contraseña** para definir una clave privada de 14 caracteres o más y hasta 72 bytes. El código público de recuperación queda deshabilitado para ese rol.
+
+### Probar el circuito con cuentas separadas
+
+1. **Prestador** completa la ficha y entrega una muestra generada en **Documentos**. En el piloto compartido el envío es privado y permite una solicitud pendiente por persona.
+2. **Administración** abre **Revisión**, selecciona el registro y visualiza la muestra antes de aprobar o pedir una corrección con motivo. La decisión libera la imagen y conserva el historial. Si hay observaciones el prestador puede volver a enviar.
+3. **Cliente** elige un servicio y una comuna con cobertura. Al solicitar, el bloque queda pendiente hasta que un prestador acepte. La disponibilidad se vuelve a comprobar en la base al solicitar y al aceptar.
+4. **Operación** permite filtrar por fecha y estado, buscar reservas, ver bloques sin cobertura o en reemplazo y exportar la selección a CSV sin nombres ni contactos. Para probar el reemplazo prepara dos prestadores con cobertura coincidente. Si el primero deja una reserva futura, el segundo podrá tomarla. El primero queda excluido de ese encargo.
+5. Si nadie toma una solicitud a tiempo, aparece en **Sin asignar a tiempo**. Quedan por decidir los plazos, el momento del cobro y las eventuales sanciones.
+
+La bandeja oculta el contacto hasta la asignación. El cliente puede ver el aviso en la campana y cancelar. La finalización está disponible al terminar el bloque en hora chilena. Solo la demo permite anticiparla.
 
 ### Publicación de cambios
 
@@ -87,7 +97,7 @@ Para mostrar el alta de un prestador, elige *Crear cuenta*. Un perfil pendiente 
 
 - Marca y catálogo provisionales. Las tres comunas de ejemplo son Providencia, Ñuñoa y San Miguel. No se pide GPS.
 - Bloques de una hora de 08:00 a 19:00, con hasta 90 días de anticipación en hora de Santiago. Se reserva sin elegir prestador. Falta definir cómo se acuerda el lugar exacto y qué ocurre si nadie acepta a tiempo.
-- Precio y comisión se fijan al solicitar. El pago simulado se registra al crear la solicitud. Una cancelación antes de finalizar revierte el total. Deben acordarse el momento del cobro, las penalidades y el plazo de devolución.
+- Precio y comisión se fijan al solicitar. El pago simulado se registra al crear la solicitud. En el piloto, si el prestador cancela antes de la hora, se busca reemplazo sin generar un segundo cobro ni una multa. La cancelación del cliente revierte el total simulado. Deben acordarse el momento del cobro, las penalidades y el plazo de devolución.
 - La recaudación se muestra por semana del cargo descontando sus devoluciones. La transferencia se calcula por semana de finalización, de lunes a domingo. El panel registra la transferencia simulada manualmente.
 - La verificación de identidad es una aprobación administrativa de prueba. Los correos se ven en la campana y no salen del equipo.
 
