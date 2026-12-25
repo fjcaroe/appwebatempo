@@ -224,14 +224,16 @@ export function createPreview(config) {
       catch {if(!res.headersSent)return fail(res,503,'No pudimos conectar con Sengo. Inténtalo nuevamente.')}
       return
     }
-    if(!files.has(path))return res.writeHead(404,security).end()
+    const legacy=config?.legacyOrigin && 'https://'+req.headers.host?.toLowerCase()===config.legacyOrigin
+    // Permite terminar una sesión iniciada antes de la migración. La API valida las cookies.
+    const resume=legacy && path==='/sesion-anterior' && (cookieValue(req,'access')||cookieValue(req,'refresh'))
+    if(!resume && !files.has(path))return res.writeHead(404,security).end()
     if(!['GET','HEAD'].includes(req.method))return res.writeHead(405,{...security,Allow:'GET, HEAD'}).end()
-    // Una sesión preexistente debe poder completar su trabajo en el dominio anterior.
-    // La ruta sale de una lista cerrada. Se omite la consulta y se conserva el fragmento en el navegador.
-    if(config?.legacyOrigin && 'https://'+req.headers.host?.toLowerCase()===config.legacyOrigin
-       && ['/','/demo','/demo/'].includes(path) && !cookieValue(req,'access') && !cookieValue(req,'refresh'))
+    // Un enlace guardado siempre lleva a Sengo, incluso si quedan cookies antiguas.
+    // Se omite la consulta y el navegador conserva el fragmento de registro o recuperación.
+    if(legacy && ['/','/demo','/demo/'].includes(path))
       return res.writeHead(302,{...security,Location:config.origin+path}).end()
-    const [data,mime,csp]=files.get(path)
+    const [data,mime,csp]=files.get(resume ? '/' : path)
     res.writeHead(200,{...security,...(csp?{'Content-Security-Policy':csp}:{}),'Content-Type':mime,'Content-Length':data.length})
     res.end(req.method==='HEAD'?undefined:data)
   })

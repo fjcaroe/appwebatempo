@@ -67,7 +67,7 @@ La bandeja oculta el contacto hasta la asignación. El cliente puede ver el avis
 
 El servicio de Cloud Run conserva el nombre interno `atempo-qa`. Configura `ATEMPO_ORIGIN=https://sengo-qa.stepsapp.cl` y, durante la transición, `ATEMPO_LEGACY_ORIGIN=https://atempo-qa.stepsapp.cl`. Ambos dominios deben apuntar al mismo servicio y contar con certificados HTTPS activos antes de activar la redirección. Usa orígenes distintos, sin barra final ni comodines.
 
-Las visitas sin sesión al dominio anterior reciben una redirección temporal en `/`, `/demo` y `/demo/`. Se omiten parámetros y el navegador conserva los fragmentos de registro y recuperación. Las sesiones anteriores pueden terminar su trabajo y definir su contraseña en ese dominio. Para entrar en Sengo, inicia sesión con el mismo usuario y contraseña. Las cookies pertenecen exclusivamente a cada host.
+Los enlaces guardados al dominio anterior reciben una redirección temporal en `/`, `/demo` y `/demo/`, incluso cuando hay cookies anteriores. Se omiten parámetros y el navegador conserva los fragmentos de registro y recuperación. Las pestañas abiertas pueden terminar su trabajo. Si hace falta volver a una sesión anterior para definir la contraseña, abre `/sesion-anterior` en el dominio antiguo con el mismo navegador. La API exige una sesión válida. Para entrar en Sengo, inicia sesión con el mismo usuario y contraseña. Las cookies pertenecen exclusivamente a cada host.
 
 Para retirar la compatibilidad con el dominio anterior, elimina la variable opcional `ATEMPO_LEGACY_ORIGIN` y su asociación de dominio una vez terminada la transición. Mantén el proyecto de Supabase, los identificadores internos y los códigos de recuperación existentes.
 

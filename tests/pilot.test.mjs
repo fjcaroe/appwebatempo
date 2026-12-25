@@ -104,9 +104,13 @@ test('Los enlaces anteriores redirigen a Sengo sin exponer parámetros ni mover 
     }
   }
   const session=await login()
-  for(const cookie of session.split('; ')){
-    assert.equal((await page('/',{cookie})).statusCode,200)
-    assert.equal((await page('/demo',{cookie})).statusCode,200)
+  for(const cookie of [session,...session.split('; ')]){
+    for(const path of ['/','/demo','/demo/']){
+      const res=await page(path,{cookie})
+      assert.equal(res.statusCode,302)
+      assert.equal(res.headers.location,origin+path)
+      assert.equal(res.headers['set-cookie'],undefined)
+    }
   }
   for(const host of [new URL(origin).host, new URL(previous).host+'.example.test']){
     assert.equal((await page('/',{host})).statusCode,200)
@@ -114,6 +118,18 @@ test('Los enlaces anteriores redirigen a Sengo sin exponer parámetros ni mover 
   assert.equal((await page('/main.js')).statusCode,200)
   assert.equal((await page('/',{method:'POST'})).statusCode,405)
   assert.equal((await page('/pilot/state',{method:'POST'})).statusCode,403)
+})
+
+test('La página de continuidad solo entrega la aplicación en el host anterior con cookie previa',async t=>{
+  const {page,login}=await pilot(t,true,'admin',previous)
+  const cookie=await login()
+  assert.equal((await page('/sesion-anterior')).statusCode,404)
+  assert.equal((await page('/sesion-anterior',{host:new URL(origin).host,cookie})).statusCode,404)
+  const res=await page('/sesion-anterior',{cookie})
+  assert.equal(res.statusCode,200)
+  assert.match(res.headers['cache-control'],/no-store/)
+  assert.equal(res.headers['set-cookie'],undefined)
+  assert.equal((await page('/sesion-anterior',{cookie,method:'POST'})).statusCode,405)
 })
 
 test('La transición permite solo los orígenes HTTPS configurados y exige solicitudes del mismo origen',async t=>{
