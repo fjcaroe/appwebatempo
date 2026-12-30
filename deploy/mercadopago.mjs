@@ -23,7 +23,7 @@ function exclusions(methods) {
     else blocked.add(type === 'digital_wallet' ? 'wallet' : type)
   }
   requireValid(cards)
-  return [...blocked].sort()
+  return [...blocked].sort((a, b) => a.localeCompare(b, 'en'))
 }
 
 function verifyOrder(order, { reference, amount }, seller) {

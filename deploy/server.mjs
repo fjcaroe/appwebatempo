@@ -277,7 +277,7 @@ function createApi({url,key,origin,legacyOrigin,request=fetch,signupOpen=false},
       const isAlias = /^[a-z][a-z0-9_]{3,23}$/.test(handle)
       const email = isAlias ? handle+'@piloto.atempo.invalid' : handle
       const password=body.password
-      if(email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password!=='string'||!password||password.length>256)
+      if(!validEmail(email) || typeof password!=='string'||!password||password.length>256)
         return fail(res,400,'Revisa tu usuario y contraseña.')
       if(!withinLimit(email))return fail(res,429,'Espera un minuto antes de volver a intentar.')
       if(register || recover){
@@ -361,8 +361,8 @@ function createApi({url,key,origin,legacyOrigin,request=fetch,signupOpen=false},
       return fail(res,400,'Revisa el perfil y el correo de contacto.')
     if(name==='action' && (body.type==='notificationEmail'||body.type==='register'&&Object.hasOwn(body,'contactEmail'))){
       const email=body.contactEmail
-      if(typeof email!=='string' || email.length>254 || /[\r\n]/.test(email) ||
-        (!(body.type==='notificationEmail' && email==='') && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)))
+      const removing = body.type === 'notificationEmail' && email === ''
+      if(!removing && !validEmail(email))
         return fail(res,400,'Revisa el correo de contacto.')
     }
     function checkProfile() {
@@ -476,4 +476,12 @@ if(import.meta.main ?? (process.argv[1] === fileURLToPath(import.meta.url))){
   process.once('SIGTERM',()=>server.close())
   process.once('SIGINT',()=>server.close())
   server.listen(port,'0.0.0.0',()=>console.log('Atempo listo en el puerto '+port))
+}
+
+function validEmail(email) {
+  if (typeof email !== 'string' || email.length > 254 || /\s/.test(email)) return false
+  const parts = email.split('@')
+  if (parts.length !== 2 || !parts[0]) return false
+  const labels = parts[1].split('.')
+  return labels.length > 1 && labels.every(label => label.length > 0)
 }

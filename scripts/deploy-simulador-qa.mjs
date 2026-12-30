@@ -64,7 +64,7 @@ async function check(url){
   assert.ok(css.includes('sg-growth') && css.includes('sg-ledger'),'Faltan estilos del simulador')
   assert.ok(js.includes('sg-growth') && js.includes('sg-ledger'),'Falta la proyección mensual')
   assert.ok(js.includes('Simulador de ingresos') && js.includes('privateForecast'),'Falta el simulador en la versión publicada')
-  assert.ok(!/[a-z0-9_]+@piloto\.atempo\.invalid/i.test(js))
+  assert.doesNotMatch(js, /\w@piloto\.atempo\.invalid/i, 'Alias de una cuenta incrustado en el piloto')
   const demo=await hit('/demo',200)
   assert.ok(!/Simulador de ingresos|sg-growth|sg-ledger/.test(demo),'Revisar el paquete de la demo')
   await hit('/api/state',404)

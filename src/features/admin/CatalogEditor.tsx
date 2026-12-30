@@ -111,7 +111,7 @@ export function CatalogEditor({
         {editor.kind !== 'area' && (
           <p>Los cambios de precio y comisión solo afectan a las nuevas reservas.</p>
         )}
-        <button className="btn primary" disabled={busy || !!nameError}>
+        <button type="submit" className="btn primary" disabled={busy || !!nameError}>
           Guardar cambios
         </button>
       </form>

@@ -43,7 +43,7 @@ export default function AdminKey({actor,headers,close}:{actor:User;headers:Heade
         <small>Al menos 14 caracteres</small>
         <label>Repite la contraseña<input name="confirm" type="password" required autoComplete="new-password"/></label>
         {error&&<p role="alert" className="doc-warning">{error}</p>}
-        <button className="btn primary" disabled={busy}><KeyRound size={16}/>Guardar contraseña</button>
+        <button type="submit" className="btn primary" disabled={busy}><KeyRound size={16}/>Guardar contraseña</button>
       </>}
     </form>
   </Modal>

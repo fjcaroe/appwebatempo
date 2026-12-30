@@ -5,6 +5,7 @@ import { existsSync, unlinkSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { createApp } from './index.mjs'
+import { secure } from './http.mjs'
 import { openStore } from './store.mjs'
 
 const request = {
@@ -220,6 +221,24 @@ test('la API rechaza otro origen, cuerpos grandes y formatos no admitidos', asyn
     store.state().bookings.some((b) => b.clientId === 'c1' && b.status === 'pending'),
     false,
   )
+})
+
+test('la demo se limita a la interfaz local, con un único Host y el puerto de escucha', () => {
+  function open(host, localPort = 4173, localAddress = '127.0.0.1', hostHeaders = [host]) {
+    const req = {
+      method: 'GET', url: '/api/state', headers: { host }, headersDistinct: { host: hostHeaders },
+      socket: { localAddress, localPort },
+    }
+    return secure(req, { setHeader() {} })
+  }
+  assert.equal(open('localhost:4173').hostname, 'localhost')
+  assert.equal(open('127.0.0.1:80', 80).port, '')
+  assert.equal(open('localhost', 80).hostname, 'localhost')
+  for (const host of ['localhost', 'localhost:4000', 'example.invalid:4173', undefined]) {
+    assert.throws(() => open(host), { status: 403 })
+  }
+  assert.throws(() => open('localhost:4173', 4173, '192.0.2.2'), { status: 403 })
+  assert.throws(() => open('localhost:4173', 4173, '127.0.0.1', ['localhost:4173', 'localhost:4173']), { status: 403 })
 })
 
 test('solo admite escrituras de origen exacto y aísla la API de otros sitios y puertos', async (t) => {

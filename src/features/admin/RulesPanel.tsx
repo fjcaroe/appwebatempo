@@ -39,7 +39,7 @@ function Edit({ rules, run, busy, close, noticeCap }: Pick<ScreenProps, 'run' | 
       </label>}
       {valid && <p aria-live="polite">Si faltan 2 horas para el servicio, el aviso exigido nunca supera {duration(Math.floor(120 * Number(cap) / 100))}.</p>}
       <p>Las reservas conservan sus plazos. Si nadie acepta, el cliente puede cancelar y recuperar el monto simulado.</p>
-      <button className="btn primary" disabled={busy || !valid}>Guardar plazos</button>
+      <button type="submit" className="btn primary" disabled={busy || !valid}>Guardar plazos</button>
     </form>
   </Modal>
 }

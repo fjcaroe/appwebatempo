@@ -34,7 +34,7 @@ export default function NotificationEmail({ state, busy, run, close }: ScreenPro
         ? 'Los próximos avisos solo aparecerán en Sengo. Los mensajes anteriores conservan el destinatario original.'
         : 'En QA usa un correo ficticio. Puedes revisar los mensajes en la campana. No se envían al exterior.'}</p>
       {error && <p role="alert" className="adm-error">{error}</p>}
-      <button className={'btn ' + (remove ? 'danger' : 'primary')} disabled={busy || (!remove && email.trim() === state.contactEmail)}>
+      <button type="submit" className={'btn ' + (remove ? 'danger' : 'primary')} disabled={busy || (!remove && email.trim() === state.contactEmail)}>
         {remove ? 'Confirmar eliminación' : 'Guardar correo'}
       </button>
       {state.contactEmail && <button className="bk-link" type="button" disabled={busy}

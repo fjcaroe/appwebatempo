@@ -23,12 +23,12 @@ export function sourceFiles(dir = 'src') {
 }
 
 export function expectedFiles() {
-  return [...inputs, ...sourceFiles()].sort()
+  return [...inputs, ...sourceFiles()].sort((a, b) => a.localeCompare(b, 'en'))
 }
 
 export function validateUpload(paths) {
   // Ni rutas adicionales ni faltantes. Comparar antes de abrir archivos.
-  assert.deepEqual([...paths].sort(), expectedFiles(), 'El envío a Cloud Run no coincide con el proyecto')
+  assert.deepEqual([...paths].sort((a, b) => a.localeCompare(b, 'en')), expectedFiles(), 'El envío a Cloud Run no coincide con el proyecto')
   for (const dir of ['public', 'deploy', 'server']) {
     assert.ok(!lstatSync(dir).isSymbolicLink(), 'No se permiten enlaces en ' + dir)
   }

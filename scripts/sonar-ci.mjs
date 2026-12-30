@@ -58,11 +58,9 @@ async function summary() {
   console.log(rows.join('\n'))
   appendFileSync(process.env.GITHUB_STEP_SUMMARY,
     ['## SonarQube · análisis completo', '', '| Métrica | Resultado |', '| --- | ---: |', ...rows, ''].join('\n'))
+  const { issues } = await request('issues/search?componentKeys=' + key + '&resolved=false&ps=100', auth)
+  for (const issue of issues) console.log(issue.rule, issue.component, issue.line, issue.type)
   if (values.get('blocker_violations') !== '0' || values.get('vulnerabilities') !== '0') {
-    for (const filter of ['severities=BLOCKER', 'types=VULNERABILITY']) {
-      const { issues } = await request('issues/search?componentKeys=' + key + '&resolved=false&' + filter, auth)
-      for (const issue of issues) console.log(issue.rule, issue.component, issue.line)
-    }
     throw new Error('Revisar bloqueantes o vulnerabilidades de SonarQube antes de publicar')
   }
 }

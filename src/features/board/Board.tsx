@@ -77,7 +77,7 @@ function Publish({ areas, busy, save, catalog }: {
       </select>
     </label>
     {error && <p role="alert">{error}</p>}
-    <button className="btn primary" disabled={busy}>Publicar en el mural</button>
+    <button type="submit" className="btn primary" disabled={busy}>Publicar en el mural</button>
   </form>
 }
 
@@ -131,7 +131,7 @@ function AmountForm({ base, busy, save, post, slots = [] }: {
     </label>
     {post && <p>Mínimo {money(base)}. El pago de prueba se hace después de que acepten tu oferta.</p>}
     {error && <p role="alert">{error}</p>}
-    <button className="btn primary" disabled={busy || (!post && pesos(value) === base)}>
+    <button type="submit" className="btn primary" disabled={busy || (!post && pesos(value) === base)}>
       {post ? 'Enviar oferta' : 'Guardar mínimo'}
       {pesos(value) >= minimum && pesos(value) <= maxPrice && ' de ' + money(pesos(value))}
     </button>
@@ -167,7 +167,7 @@ function BoardContent({ state, actor, board, run, busy, go, viewBooking, viewAct
   const byId = new Map(posts.map(p => [p.id, p]))
   const booked = new Set(state.bookings.filter(b => b.clientId === actor.id && b.status !== 'cancelled')
     .map(b => key(b.date, b.time)))
-  const available = (p: BoardPost) => p.slots.filter(s => meetsLead(state,s.slice(0,10),s.slice(11)) && !booked.has(s)).sort()
+  const available = (p: BoardPost) => p.slots.filter(s => meetsLead(state,s.slice(0,10),s.slice(11)) && !booked.has(s)).sort((a, b) => a.localeCompare(b, 'en'))
   const visiblePosts = (client ? active : posts).filter(p => !areaId || p.areaId === areaId)
     .sort((a, b) => Number(b.active) - Number(a.active) || b.createdAt.localeCompare(a.createdAt))
   const priority = (o: BoardOffer) => o.id === firstOffer && live(o) ? 3 : needsAction(o) ? 2 : live(o) ? 1 : 0

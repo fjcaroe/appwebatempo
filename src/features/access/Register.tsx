@@ -88,7 +88,7 @@ export function Register({
           placeholder="+56 9 0000 0123"
         />
       </label>
-      <button className="btn primary" disabled={busy}>
+      <button type="submit" className="btn primary" disabled={busy}>
         Crear cuenta
       </button>
     </form>

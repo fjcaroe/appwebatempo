@@ -187,7 +187,7 @@ function Desk({state,busy,run}:ScreenProps){
         {reject ? <label>Motivo para el prestador<input required value={reason} maxLength={320} onChange={e=>setReason(e.target.value)} placeholder="Indica qué debe corregir sin copiar datos"/></label> :
           <label className="doc-check"><input type="checkbox" required />Revisé la muestra y autorizo al prestador para operar en QA.</label>}
         {error&&<p role="alert" className="doc-warning">{error}</p>}
-        <button className="btn primary" disabled={busy||(!reject&&!readable)}><Check size={16}/>{reject?'Solicitar corrección':'Confirmar aprobación'}</button>
+        <button type="submit" className="btn primary" disabled={busy||(!reject&&!readable)}><Check size={16}/>{reject?'Solicitar corrección':'Confirmar aprobación'}</button>
       </form>
     </Modal>}
   </section>

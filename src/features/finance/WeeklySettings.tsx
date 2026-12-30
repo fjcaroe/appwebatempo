@@ -49,7 +49,7 @@ export default function WeeklySettings({ state, run, busy }: ScreenProps) {
             <p>{state.actorId
               ? 'El servidor reprograma solo los cierres pendientes. No se mueve dinero real.'
               : 'Solo en este navegador. La demo simula el cierre al abrirla o actualizarla.'}</p>
-            <button className="btn primary" disabled={busy || (day === settings.day && hour === settings.hour)}>
+            <button type="submit" className="btn primary" disabled={busy || (day === settings.day && hour === settings.hour)}>
               Guardar horario
             </button>
           </form>

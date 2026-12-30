@@ -51,15 +51,17 @@ export function secure(req, res) {
   // El selector de perfiles sirve solo para una demostración en este equipo.
   const host = req.headers.host?.toLowerCase()
   const port = req.socket.localPort
-  const allowed = ['127.0.0.1:' + port, 'localhost:' + port]
-  if (port === 80) allowed.push('127.0.0.1', 'localhost')
-  if (!allowed.includes(host) || req.headersDistinct.host?.length !== 1) {
+  const local = new URL('http://127.0.0.1')
+  if (host === 'localhost' || host === 'localhost:' + port) local.hostname = 'localhost'
+  local.port = String(port)
+  const exactHost = host === local.host || (port === 80 && host === local.hostname + ':80')
+  if (req.socket.localAddress !== '127.0.0.1' || !exactHost || req.headersDistinct.host?.length !== 1) {
     throw new RequestError('Origen no autorizado.', 403)
   }
   if (!req.url.startsWith('/') || req.url.startsWith('//') || /[\\\x00-\x1f]/.test(req.url)) {
     throw new RequestError('Ruta no válida.')
   }
-  const url = new URL(req.url, 'http://' + host)
+  const url = new URL(req.url, local)
   const site = req.headers['sec-fetch-site']
   const origin = req.headers.origin
   // Al cargar directamente una página el navegador suele omitir Origin.

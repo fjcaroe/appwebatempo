@@ -84,7 +84,7 @@ export function Rating({ booking: b, run, busy, close }: ItemProps & { close: ()
       <small>
         La valoración se mostrará en el perfil del prestador. Evita incluir datos personales.
       </small>
-      <button className="btn primary" disabled={!rating || busy}>
+      <button type="submit" className="btn primary" disabled={!rating || busy}>
         Publicar valoración
       </button>
     </form>

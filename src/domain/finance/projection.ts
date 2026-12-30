@@ -10,7 +10,7 @@ type Field = keyof typeof limits
 type Scenario = Record<Field, number>
 
 export const parseAmount = (raw: string) => /^(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)$/.test(raw.trim())
-  ? Number(raw.trim().replaceAll('.', '')) : NaN
+  ? Number(raw.trim().replaceAll('.', '')) : Number.NaN
 
 export function validAmount(field: Field, value: number) {
   const [min, max] = limits[field]

@@ -136,7 +136,7 @@ export default function Reserve({ state, actor, run, busy, onProvider, onHelp, v
   const choices = (live ? state.availability ?? [] : [])
     .filter(c => services.some(s => s.id === c.serviceId) && areas.some(a => a.id === c.areaId))
     .map(c => ({ ...c, slots: c.slots.filter(slot => meetsLead(state,slot.slice(0,10),slot.slice(11)) && slot <= limit && !own.has(slot)
-      && (!schedule || fitsSchedule(schedule, slot))).sort() }))
+      && (!schedule || fitsSchedule(schedule, slot))).sort((a, b) => a.localeCompare(b, 'en')) }))
     .filter(c => c.slots.length > 0)
     .sort((a, b) => a.slots[0].localeCompare(b.slots[0]))
   const [serviceId, serviceChange] = useState(prior?.serviceId ?? choices[0]?.serviceId ?? services[0]?.id)

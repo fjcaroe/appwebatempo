@@ -106,7 +106,7 @@ function nextSlots(s: State, worker: User, clientId: string, own: Offer[]) {
       if (slots.size === 60) break
     }
   }
-  return [...slots].sort()
+  return [...slots].sort((a, b) => a.localeCompare(b, 'en'))
 }
 
 export function demoProjection(s: State, actor: User, includeSlots = true): BoardData {
