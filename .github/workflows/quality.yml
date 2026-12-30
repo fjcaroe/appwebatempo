@@ -87,6 +87,8 @@ jobs:
             -Dsonar.qualitygate.timeout=420
       - name: Exigir cero bloqueantes y vulnerabilidades en la línea base
         if: always() && steps.local.outcome == 'success'
+        env:
+          SONAR_REPORT_PASSWORD: ${{ steps.local.outputs.report }}
         run: node scripts/sonar-ci.mjs summary
       - if: always() && env.LOCAL_SCAN == 'true'
         run: docker rm -fv sengo-sonar || true

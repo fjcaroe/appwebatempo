@@ -35,13 +35,13 @@ async function initialize() {
   mask(password)
   await request('users/change_password', basic(login), { login, previousPassword: login, password })
   const auth = basic(password)
-  await request('projects/create', auth, { project: key, name: 'Sengo', visibility: 'public' })
+  await request('projects/create', auth, { project: key, name: 'Sengo', visibility: 'private' })
   const { token } = await request('user_tokens/generate', auth, {
     name: 'ci', type: 'PROJECT_ANALYSIS_TOKEN', projectKey: key,
   })
   if (!token || !/^[\w-]+$/.test(token)) throw new Error('Token de análisis inválido')
   mask(token)
-  appendFileSync(process.env.GITHUB_OUTPUT, 'token=' + token + '\n')
+  appendFileSync(process.env.GITHUB_OUTPUT, 'token=' + token + '\nreport=' + password + '\n')
 }
 
 async function summary() {
@@ -51,12 +51,18 @@ async function summary() {
     coverage: 'Cobertura (%)', duplicated_lines_density: 'Duplicación (%)',
   }
   const query = new URLSearchParams({ component: key, metricKeys: Object.keys(metrics).join(',') })
-  const { component } = await request('measures/component?' + query, '')
+  const auth = basic(process.env.SONAR_REPORT_PASSWORD)
+  const { component } = await request('measures/component?' + query, auth)
   const values = new Map(component.measures.map(m => [m.metric, m.value]))
   const rows = Object.entries(metrics).map(([id, name]) => '| ' + name + ' | ' + (values.get(id) ?? '—') + ' |')
+  console.log(rows.join('\n'))
   appendFileSync(process.env.GITHUB_STEP_SUMMARY,
     ['## SonarQube · análisis completo', '', '| Métrica | Resultado |', '| --- | ---: |', ...rows, ''].join('\n'))
   if (values.get('blocker_violations') !== '0' || values.get('vulnerabilities') !== '0') {
+    for (const filter of ['severities=BLOCKER', 'types=VULNERABILITY']) {
+      const { issues } = await request('issues/search?componentKeys=' + key + '&resolved=false&' + filter, auth)
+      for (const issue of issues) console.log(issue.rule, issue.component, issue.line)
+    }
     throw new Error('Revisar bloqueantes o vulnerabilidades de SonarQube antes de publicar')
   }
 }

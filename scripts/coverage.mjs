@@ -64,8 +64,14 @@ function publishReport() {
   }
   const tsx = libCoverage.createCoverageSummary()
   const components = sources.filter(file => file.endsWith('.tsx'))
-  for (const file of components) tsx.merge(client.fileCoverageFor(file).toSummary())
-  if (!tsx.lines.covered) throw new Error('No se recibieron contadores de los componentes TSX')
+  for (const file of components) {
+    const fileSummary = client.fileCoverageFor(file).toSummary()
+    if (fileSummary.lines.total && !fileSummary.lines.covered) throw new Error('TSX sin ejecutar: ' + file)
+    tsx.merge(fileSummary)
+  }
+  if (!tsx.lines.covered || tsx.lines.pct < 90 || tsx.branches.pct < 80 || tsx.functions.pct < 85) {
+    throw new Error('Cobertura TSX insuficiente: ' + JSON.stringify(tsx.toJSON()))
+  }
 
   reports.create('lcovonly', { file: 'client.lcov' }).execute(
     libReport.createContext({ dir: run, coverageMap: client }),

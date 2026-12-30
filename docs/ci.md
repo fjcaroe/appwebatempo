@@ -1,17 +1,17 @@
 # Calidad y despliegue de Sengo
 
-La definición está en [quality.yml](../.github/workflows/quality.yml). La publicación en QA se solicita desde **Actions → Calidad y despliegue de Sengo → Run workflow → develop**. Se verifica el mismo SHA durante las tres etapas. Al iniciar la publicación, una ejecución antigua falla si `develop` ya avanzó.
+El [flujo de GitHub Actions](../.github/workflows/quality.yml) publica automáticamente cada cambio aprobado de **develop** en [QA](https://sengo-qa.stepsapp.cl/). Para repetirlo sobre la punta actual, usar Actions → Calidad y despliegue de Sengo → Run workflow → develop.
 
-| Evento | Compilar y probar | SonarQube | Publicar |
+| Evento | Pruebas y auditoría | SonarQube | Despliegue |
 | --- | --- | --- | --- |
-| Pull request interno o push a `develop` o `main` | Sí | Al configurar el análisis | Nunca |
-| Pull request desde un fork o de Dependabot | Sí | Se omite para proteger el token | Nunca |
-| Ejecución manual en `develop` | Sí | Obligatorio | Solo con ambas etapas aprobadas y el entorno `qa` habilitado |
-| Ejecución manual en otra referencia | Sí | Se omite | Nunca |
+| Pull request, incluido uno de un fork | Sí | Aislado | Nunca |
+| Push a develop | Sí | Obligatorio | Automático en QA |
+| Push a main | Sí | Obligatorio | Nunca |
+| Manual | Sí | Obligatorio | Solo develop |
 
-## Reproducir la verificación local
+## Verificación reproducible
 
-Usar Node 24 y ejecutar desde la raíz del repositorio.
+Con Node 24 en la raíz del proyecto ejecutar
 
 ```sh
 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
@@ -19,13 +19,18 @@ npm run check
 npm audit --audit-level=high
 ```
 
-La auditoría consulta el registro npm. Un hallazgo alto o crítico, o un error al consultar el registro, impide avanzar en CI. Revisar las dependencias y el cambio del lockfile antes de aplicar una actualización.
+Se comprueban los límites entre capas, TypeScript, builds de demo y piloto, pruebas de dominio, HTTP y componentes, y contratos de PostgreSQL. Si el registro npm falla o devuelve alertas altas o críticas, el flujo se detiene.
 
-El flujo guarda exclusivamente `coverage/lcov.info` por siete días. El informe mide las fuentes ejecutadas directamente por Node. Las pruebas que ejercitan la interfaz compilada verifican el comportamiento, pero su cobertura no se atribuye al TSX original. Los archivos de aplicación conservan su lugar en el análisis aunque falte cobertura. Las pruebas SQL de Supabase requieren una instancia de prueba y quedan fuera de este flujo.
+- En la segunda compilación de prueba, Istanbul instrumenta el TS y TSX original antes de esbuild. Los contadores de cada proceso y JSDOM se reúnen con la cobertura del servidor de Node. El código instrumentado se genera en un directorio temporal separado de dist.
+- El informe incluye cada archivo fuente y falla si algún TSX ejecutable queda sin probar. Los mínimos globales de TSX son 90 % de líneas, 85 % de funciones y 80 % de ramas. El informe LCOV se guarda siete días. El porcentaje de Sonar se calcula sobre su propio alcance y puede diferir.
+- Para probar únicamente SQL ejecutar `npm run test:sql`. PGlite arranca en memoria, emula las funciones de Auth y el registro de tareas cron. Los contratos de alta y perfil se prueban sobre sus versiones de esquema y los demás al final de las migraciones. Las cuentas son ficticias. El planificador real, la entrega de correos y la configuración de Auth requieren verificación en un ambiente integrado.
+- Las pruebas de publicación sustituyen Google Cloud y las respuestas de red. Ejercitan el rechazo de imágenes ajenas, la promoción, la recuperación y los cambios concurrentes.
 
-## Activar SonarQube
+## SonarQube
 
-Crear o enlazar el proyecto en el servicio de análisis autorizado y habilitar el análisis desde CI. Para SonarQube Cloud, desactivar el análisis automático duplicado. Configurar la rama principal y elegir una edición que admita los análisis de ramas y pull requests usados por el equipo.
+Por defecto se crea una instancia Community Build en la interfaz local del runner, se rota la contraseña inicial, se crea un proyecto privado y se emite un token de análisis. La imagen y las acciones están fijadas por digest o commit. El scanner importa el mismo LCOV y espera el Quality Gate hasta 420 segundos. Se comprueban además las vulnerabilidades y bloqueantes de todo el proyecto. Si no se pueden obtener las métricas o alguno de esos conteos supera cero, la entrega se detiene.
+
+El resumen de cada ejecución queda en Actions. La instancia se destruye con el trabajo. Sin un servidor persistente no existe historial de incidencias ni una comparación fiable de código nuevo entre ejecuciones. Para activar ese historial, vincular un servidor con el proyecto y la rama principal develop, configurar el Quality Gate y habilitar el análisis desde CI. En SonarQube Cloud, evitar análisis automáticos duplicados.
 
 | Configuración de GitHub | Alcance | Valor |
 | --- | --- | --- |
@@ -34,17 +39,17 @@ Crear o enlazar el proyecto en el servicio de análisis autorizado y habilitar e
 | `SONAR_ORGANIZATION` | Variable del repositorio | Organización de SonarQube Cloud. Omitir en Server |
 | `SONAR_TOKEN` | Secreto del repositorio | Token de análisis limitado a este proyecto |
 
-En CI, definir la URL o la clave activa la validación de la configuración completa. Una ejecución manual en `develop` exige la configuración incluso si las variables están vacías. El scanner espera hasta 420 segundos por el Quality Gate. Un resultado negativo, un error de análisis o el vencimiento del plazo bloquean el despliegue. El umbral de cobertura y los criterios de duplicación, seguridad y mantenibilidad se fijan en el servidor. Revisar la línea base real antes de exigir porcentajes sobre código nuevo.
+Si se define la URL o la clave, se valida la configuración completa en los pushes y ejecuciones manuales. Los pull requests y Dependabot emplean la instancia aislada sin usar el secreto del servidor.
 
-## Preparar el entorno qa
+## Entrega a Google Cloud
 
-1. Proteger `develop`, exigir revisión del código y de los workflows y marcar la compilación y pruebas como control obligatorio. Configurar en GitHub el entorno `qa`, restringirlo a `develop` y definir revisores de despliegue.
-2. Configurar la federación de identidades de Google Cloud con GitHub Actions. Limitar la confianza a los identificadores numéricos de propietario y repositorio, a `refs/heads/develop`, al workflow `.github/workflows/quality.yml`, al evento manual y al entorno `qa`. Verificar la asignación de los atributos usados en las condiciones.
-3. Autorizar la suplantación de una cuenta de despliegue dedicada mediante la federación. Limitar sus permisos al despliegue desde fuentes, la lectura del estado y gestión del tráfico de QA y el uso de la cuenta de ejecución correspondiente. Separar las identidades del despliegue, la compilación y el servicio.
-4. Definir en el entorno `qa` la variable `GCP_WORKLOAD_IDENTITY_PROVIDER` con la ruta completa del proveedor y `GCP_QA_DEPLOYER` con el correo de la cuenta de despliegue. La autenticación usa OIDC y credenciales temporales. Solo la etapa de publicación solicita `id-token: write`.
-5. Solicitar la ejecución manual. Revisar los resultados de pruebas, auditoría y Sonar antes de aprobar el entorno. La etapa ejecuta `npm run deploy:qa` contra `stepsconsulting / us-central1 / atempo-qa`. Evitar despliegues locales simultáneos mientras cambia el tráfico.
+1. Solo el job de publicación tiene permiso para solicitar un token OIDC. El proveedor del pool sengo-qa valida el repositorio y propietario por nombre e ID, la referencia develop, el workflow exacto, el entorno qa y el evento push o manual.
+2. La cuenta sengo-qa-deploy tiene permiso de escritura en el repositorio de imágenes sengo-qa, uso de la cuenta de ejecución atempo-qa y un rol específico para actualizar el servicio atempo-qa en us-central1, proyecto stepsconsulting. No se guardan claves de Google en GitHub.
+3. El flujo comprueba el SHA actual de develop antes de construir y justo antes de publicar. Construye el contenedor antes de autenticarse, publica la imagen y despliega por digest. Los nombres de las cuentas y del proveedor identifican recursos públicos de configuración.
+4. El script crea una revisión con etiqueta temporal y sin tráfico. Comprueba los recursos del piloto, la separación de la demo y el rechazo de peticiones anónimas. Vuelve a verificar el tráfico antes de promover la revisión, comprueba el dominio público y restaura la revisión anterior si la nueva quedó activa y falló la verificación.
+5. Los despliegues se serializan sin cancelar una promoción en curso. Si se interrumpe una ejecución, revisar tráfico y etiquetas antes de reintentar. Evitar publicaciones locales simultáneas. Los cambios SQL se aplican por separado. No hay destino de producción.
 
-El control de GitHub solo cubre publicaciones desde el workflow. Para exigirlo en todas las publicaciones, limitar en IAM quién puede desplegar directamente y mantener un procedimiento de emergencia auditado. Si se interrumpe una publicación, verificar la revisión y el tráfico en Cloud Run antes de reintentar. El flujo no ejecuta migraciones ni apunta a producción.
+Para mantener el control de los cambios, restringir quién puede escribir en develop y revisar los cambios en workflows, Dockerfile y scripts de publicación. Los permisos directos en IAM se administran fuera de GitHub.
 
 ## Mantenimiento
 
