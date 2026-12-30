@@ -25,7 +25,8 @@ function assertPublic(body) {
   }
 }
 
-async function pilot(t, signupOpen = false, actorRole = 'client', legacyOrigin) {
+const ticket = id => 'fake.' + Buffer.from(JSON.stringify({ sub:id })).toString('base64url') + '.test'
+async function pilot(t, signupOpen = false, actorRole = 'client', legacyOrigin, qa = false) {
   const calls = []
   // El único transporte HTTP real de estas pruebas es el servidor en loopback.
   const request = async (target, opts) => {
@@ -41,6 +42,17 @@ async function pilot(t, signupOpen = false, actorRole = 'client', legacyOrigin) 
     }
     if (path === '/auth/v1/token?grant_type=password') {
       return Response.json({ access_token: access, refresh_token: refresh, expires_in: 3600, user: account })
+    }
+    if (path === '/auth/v1/token?grant_type=refresh_token') {
+      return Response.json({ access_token: ticket(account.id), refresh_token: refresh, expires_in: 3600 })
+    }
+    if (path === '/rest/v1/rpc/atempo_as') {
+      if (!qa) return Response.json({code:'P0001',message:'Perfil no autorizado.'},{status:400})
+      const {role_in:role,payload} = calls.at(-1).body
+      const id = role === 'provider' ? account.id : role + '-qa'
+      const selected = {...state,accountId:account.id,actorId:id,qaRoles:['client','provider','admin'],
+        users:[{...state.users[0],id,role}]}
+      return Response.json(payload ? {state:selected} : selected)
     }
     if (path === '/rest/v1/rpc/atempo_state') return Response.json({
       ...state, users: [{...state.users[0],role:actorRole}]
@@ -247,6 +259,45 @@ test('La invitación y la cuenta activa se comprueban antes de llamar al proveed
   assert.equal(calls.length, 0)
   assert.equal((await send(account.id)).status, 200)
   assert.equal(calls.at(-1).path, '/rest/v1/rpc/atempo_act')
+})
+
+test('Un rol requiere titular, sesión coincidente y autorización en PostgreSQL',async t=>{
+  const {post,calls}=await pilot(t)
+  const headers={'X-Atempo-Role':'admin','X-Atempo-Profile':account.id}
+  const cookie='__Host-atempo-access='+ticket(account.id)
+  const read=(h,c=cookie)=>post('/pilot/state',{},c,origin,h)
+  assert.equal((await read(headers,'')).status,401)
+  assert.equal((await read({'X-Atempo-Role':'admin'})).status,400)
+  assert.equal((await read({...headers,'X-Atempo-Role':'owner'})).status,400)
+  assert.equal((await read({...headers,'X-Atempo-Profile':'otra'})).status,409)
+  assert.equal(calls.length,0)
+  assert.equal((await read(headers)).status,409)
+  assert.equal(calls.at(-1).path,'/rest/v1/rpc/atempo_as')
+  assert.deepEqual(calls.at(-1).body,{role_in:'admin',payload:null})
+  assert.equal((await post('/pilot/action',{type:'fee',fee:15},cookie,origin,headers)).status,409)
+  assert.equal((await post('/pilot/password',credentials,cookie,origin,headers)).status,403)
+  assert.ok(calls.every(c=>c.path.endsWith('/atempo_as')))
+})
+
+test('El perfil QA conserva el titular en acciones, renovación y cambio de clave',async t=>{
+  const {post,calls}=await pilot(t,true,'provider',previous,true)
+  const headers={'X-Atempo-Role':'admin','X-Atempo-Profile':account.id}
+  const cookie='__Host-atempo-access='+ticket(account.id)
+  const refreshCookie='__Host-atempo-refresh='+refresh
+  const payload={type:'area',name:'Comuna QA',active:true}
+  const res=await post('/pilot/action',payload,refreshCookie,origin,headers)
+  assert.equal(res.status,200)
+  assert.equal((await res.json()).state.actorId,'admin-qa')
+  assert.deepEqual(calls.at(-1).body,{role_in:'admin',payload})
+  assert.equal(calls.at(-1).headers.get('authorization'),'Bearer '+ticket(account.id))
+  const different={...headers,'X-Atempo-Profile':'otra'}
+  assert.equal((await post('/pilot/action',payload,refreshCookie,origin,different)).status,409)
+  assert.match(calls.at(-1).path,/grant_type=refresh_token/)
+  assert.equal((await post('/pilot/password',credentials,cookie,origin,different)).status,403)
+  assert.equal((await post('/pilot/password',credentials,cookie,origin,headers)).status,200)
+  assert.deepEqual(calls.at(-2).body,{role_in:'admin',payload:null})
+  assert.equal(calls.at(-1).path,'/auth/v1/user')
+  assert.equal(calls.at(-1).headers.get('authorization'),'Bearer '+ticket(account.id))
 })
 
 test('Alta por alias, ingreso compatible y rotación sin correos ni secretos en las respuestas', async t => {

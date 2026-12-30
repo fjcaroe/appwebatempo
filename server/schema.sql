@@ -63,6 +63,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS client_slot ON bookings(clientId, date, time)
 CREATE UNIQUE INDEX IF NOT EXISTS provider_slot ON bookings(providerId, date, time)
   WHERE status <> 'cancelled' AND providerId IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS withdrawn (
+  bookingId TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  providerId TEXT NOT NULL REFERENCES users(id),
+  PRIMARY KEY(bookingId, providerId)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS notices (
   id TEXT PRIMARY KEY,
   userId TEXT NOT NULL REFERENCES users(id),

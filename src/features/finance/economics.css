@@ -1,0 +1,248 @@
+.dialog:has(.econ, .settlement) {
+  width: min(850px, calc(100% - 32px));
+}
+.settlement {
+  font-variant-numeric: tabular-nums;
+}
+.settlement h3 {
+  font-size: 17px;
+  margin-bottom: 4px;
+}
+.settlement dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--bg);
+  border-radius: 12px;
+  margin-top: 16px;
+  padding: 15px;
+  gap: 12px;
+}
+.settlement dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.settlement dd {
+  margin-top: 5px;
+  font-size: 19px;
+  font-weight: 620;
+}
+.settlement dl div:last-child dd {
+  color: var(--blue);
+}
+.settlement table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.settlement th, .settlement td {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 6px;
+  text-align: right;
+}
+.settlement th:first-child {
+  text-align: left;
+  padding-left: 0;
+  max-width: 230px;
+}
+.settlement thead th, .settlement small {
+  color: var(--muted);
+  font-weight: 450;
+}
+.settlement tbody th, .settlement tfoot, .settlement td:nth-child(4) {
+  font-weight: 620;
+}
+.settlement td:nth-child(4) {
+  color: var(--blue);
+}
+@media (max-width: 745px) {
+  .settlement dl {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px;
+  }
+  .settlement dl div, .settlement td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .settlement dd {
+    margin: 0;
+    font-size: 15px;
+  }
+  .settlement table, .settlement tbody, .settlement tfoot, .settlement th, .settlement tr {
+    display: block;
+  }
+  .settlement thead, .settlement td:empty {
+    display: none;
+  }
+  .settlement tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .settlement th:first-child, .settlement td {
+    padding: 4px 0;
+    max-width: none;
+    border-bottom: none;
+  }
+  .settlement td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-weight: 450;
+  }
+}
+.dialog:has(.econ) .dialog-head {
+  margin-bottom: 8px;
+}
+.dialog .econ p, .econ .field {
+  font-size: 13px;
+}
+.econ-grid, .econ-fields, .econ-report {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+.econ-grid {
+  margin-top: 20px;
+  gap: 26px;
+}
+.econ-wide {
+  grid-column: 1 / -1;
+}
+.econ-input {
+  position: relative;
+}
+.econ-input span {
+  position: absolute;
+  inset: 0 auto 0 13px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  color: var(--muted);
+}
+.econ-input span + .input {
+  padding-left: 31px;
+}
+.econ .input[aria-invalid="true"] {
+  border-color: #b02938;
+}
+.admin .econ-hint {
+  margin: 15px 0 5px;
+}
+.econ .adm-link, .econ h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.econ-report {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.econ-report h3 {
+  font-size: 14px;
+  font-weight: 580;
+}
+.econ-report dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  font-size: 13px;
+}
+.econ-report dd {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.econ-balance {
+  background: #0b4634;
+  color: white;
+  padding: 20px;
+  border-radius: 16px;
+}
+.econ-balance output {
+  display: block;
+  margin: 4px 0 14px;
+  letter-spacing: -.035em;
+  font-size: clamp(24px, 4vw, 32px);
+  font-weight: 640;
+}
+.econ-balance dl {
+  border-top: 1px solid #ffffff42;
+  padding-top: 13px;
+}
+.dialog .econ .econ-balance p {
+  margin-top: 12px;
+  color: #d9f4e5;
+}
+.econ-split {
+  padding-inline: 4px;
+}
+.econ-split dt {
+  color: var(--muted);
+}
+.launch .econ-fields h3 {
+  font-size: 14px;
+  margin-top: 5px;
+}
+.launch .econ-split > :nth-last-child(-n+2) {
+  color: var(--green);
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  font-weight: 650;
+}
+.launch .econ-report dd,
+.launch .econ-balance output {
+  overflow-wrap: anywhere;
+}
+.launch .adm-link {
+  align-self: center;
+}
+.econ-target {
+  padding: 16px;
+  background: #fdf6eb;
+  border-radius: 14px;
+}
+.econ-target svg {
+  color: #b14b0e;
+}
+.econ-target strong {
+  font-size: 17px;
+  display: block;
+  margin-top: 7px;
+}
+.econ-target progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--blue);
+}
+.dialog .econ-target p {
+  margin-top: 6px;
+}
+@media (max-width: 745px) {
+  .econ-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .econ .input {
+    font-size: 16px;
+  }
+  .econ-fields {
+    gap: 12px 10px;
+  }
+  .econ-balance {
+    padding: 16px;
+  }
+}
+@media (max-width: 420px) {
+  .econ .field label {
+    min-height: 2.5em;
+  }
+  .econ .econ-wide label {
+    min-height: 0;
+  }
+  .econ-report dl {
+    grid-template-columns: minmax(0, 1fr) fit-content(58%);
+    gap: 9px;
+  }
+}

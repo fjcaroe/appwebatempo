@@ -14,13 +14,25 @@ function snapshot(db, instant) {
       .prepare(sql)
       .all()
       .map((row) => ({ ...row, [flag]: Boolean(row[flag]) }))
+  const withdrawn = new Map()
+  for (const row of db.prepare('SELECT bookingId, providerId FROM withdrawn').all()) {
+    if (!withdrawn.has(row.bookingId)) withdrawn.set(row.bookingId, [])
+    withdrawn.get(row.bookingId).push(row.providerId)
+  }
+  const bookings = rows('SELECT * FROM bookings ORDER BY createdAt DESC, rowid DESC', 'paid')
+  for (const b of bookings) {
+    if (b.status === 'pending' && withdrawn.has(b.id)) {
+      b.replacement = true
+      b.withdrawnIds = withdrawn.get(b.id)
+    }
+  }
   return {
     ...clock(instant),
     fee: db.prepare('SELECT fee FROM settings').get().fee,
     users: rows('SELECT * FROM users ORDER BY rowid', 'verified'),
     services: rows('SELECT * FROM services ORDER BY rowid', 'active'),
     areas: rows('SELECT * FROM areas ORDER BY rowid', 'active'),
-    bookings: rows('SELECT * FROM bookings ORDER BY createdAt DESC, rowid DESC', 'paid'),
+    bookings,
     notices: rows('SELECT * FROM notices ORDER BY createdAt DESC, rowid DESC', 'read'),
   }
 }

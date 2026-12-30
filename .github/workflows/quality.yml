@@ -1,0 +1,147 @@
+name: Calidad y despliegue de Sengo
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Compilación, arquitectura y pruebas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
+      - run: npm run check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lcov
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 7
+      - run: npm audit --audit-level=high
+
+  sonar:
+    name: SonarQube Quality Gate
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      LOCAL_SCAN: ${{ vars.SONAR_HOST_URL == '' && vars.SONAR_PROJECT_KEY == '' || github.event_name == 'pull_request' || github.actor == 'dependabot[bot]' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: lcov
+          path: coverage
+      - run: test -s coverage/lcov.info
+      - name: Iniciar SonarQube Community Build en el runner
+        if: env.LOCAL_SCAN == 'true'
+        id: local
+        run: |
+          sudo sysctl -w vm.max_map_count=524288
+          docker run -d --name sengo-sonar --ulimit nofile=131072:131072 --ulimit nproc=8192:8192 \
+            -p 127.0.0.1:9000:9000 sonarqube:community@sha256:823d10b1fb7b1524c9abd339f13caefbe52a5d1e26f5b3d436099b0aa7e941dc
+          node scripts/sonar-ci.mjs init
+      - name: Exigir la configuración completa del servidor persistente
+        if: env.LOCAL_SCAN != 'true'
+        env:
+          SERVER: ${{ vars.SONAR_HOST_URL }}
+          PROJECT: ${{ vars.SONAR_PROJECT_KEY }}
+          ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          HAS_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
+        run: |
+          test "$HAS_TOKEN" = true
+          [[ "$SERVER" =~ ^https://[a-zA-Z0-9._:/-]+$ ]]
+          [[ "$PROJECT" =~ ^[a-zA-Z0-9_.:-]+$ ]]
+          [[ "$ORGANIZATION" =~ ^[a-zA-Z0-9_.-]*$ ]]
+      - name: Analizar el commit con su cobertura y esperar el resultado
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_HOST_URL: ${{ env.LOCAL_SCAN == 'true' && 'http://127.0.0.1:9000' || vars.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ env.LOCAL_SCAN == 'true' && steps.local.outputs.token || secrets.SONAR_TOKEN }}
+        with:
+          args: >-
+            -Dsonar.projectKey=${{ env.LOCAL_SCAN == 'true' && 'sengo-qa' || vars.SONAR_PROJECT_KEY }}
+            ${{ env.LOCAL_SCAN != 'true' && vars.SONAR_ORGANIZATION && format('-Dsonar.organization={0}', vars.SONAR_ORGANIZATION) || '' }}
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=420
+      - name: Exigir cero bloqueantes y vulnerabilidades en la línea base
+        if: always() && steps.local.outcome == 'success'
+        run: node scripts/sonar-ci.mjs summary
+      - if: always() && env.LOCAL_SCAN == 'true'
+        run: docker rm -fv sengo-sonar || true
+
+  deploy:
+    name: Publicar en QA
+    needs: [check, sonar]
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.repository == 'fjcaroe/appwebatempo' &&
+      github.ref == 'refs/heads/develop' &&
+      needs.check.result == 'success' &&
+      needs.sonar.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: qa
+      url: https://sengo-qa.stepsapp.cl/
+    concurrency:
+      group: sengo-cloud-run-qa
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: us-central1-docker.pkg.dev/stepsconsulting/sengo-qa/web
+    steps:
+      - name: Comprobar la revisión solicitada
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/develop" --jq .sha)" = "$GITHUB_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Construir la imagen antes de autenticar
+        run: docker build --pull -t "$IMAGE:$GITHUB_SHA" .
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          project_id: stepsconsulting
+          workload_identity_provider: projects/438967441895/locations/global/workloadIdentityPools/sengo-qa/providers/github
+          service_account: sengo-qa-deploy@stepsconsulting.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Publicar la imagen y fijar su digest
+        run: |
+          gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+          docker push "$IMAGE:$GITHUB_SHA"
+          ref=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
+          echo "SENGO_QA_IMAGE=$ref" >> "$GITHUB_ENV"
+      - name: Publicar, comprobar la revisión y promover a QA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/develop" --jq .sha)" = "$GITHUB_SHA"
+          npm run deploy:qa

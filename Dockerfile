@@ -14,7 +14,7 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=8080
 COPY --from=build /app/dist/Atempo.html ./dist/Atempo.html
 COPY --from=build /app/dist/index.html /app/dist/pilot.js /app/dist/pilot.css /app/dist/mark.svg /app/dist/geist.woff2 ./dist/
-COPY deploy/server.mjs ./deploy/server.mjs
+COPY deploy/server.mjs deploy/guard.mjs deploy/mercadopago.mjs deploy/checkout.mjs ./deploy/
 USER node
 EXPOSE 8080
 CMD ["node", "deploy/server.mjs"]

@@ -16,7 +16,8 @@ export function seed(db, instant) {
     INSERT INTO areas VALUES
       ('area1', 'Providencia', 1),
       ('area2', 'Ñuñoa', 1),
-      ('area3', 'San Miguel', 1);
+      ('area3', 'San Miguel', 1),
+      ('area4', 'Vitacura', 1);
   `)
   const { today, now } = clock(instant)
   const minutesAgo = (minutes) => new Date(instant.getTime() - minutes * 60000).toISOString()

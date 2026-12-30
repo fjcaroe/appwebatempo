@@ -126,6 +126,8 @@ function updateBooking(db, actor, action, today, now, stamp) {
     allow(actor.role === 'provider' && actor.verified && adult(actor.birth, today))
     conflict(status !== 'pending', 'Esta solicitud ya no está disponible.')
     conflict(date + time <= today + now, 'El horario de la solicitud ya pasó.')
+    conflict(db.prepare('SELECT 1 FROM withdrawn WHERE bookingId = ? AND providerId = ?').get(id, actor.id),
+      'Te retiraste de este servicio y no puedes volver a tomarlo.')
     conflict(
       db
         .prepare(
@@ -152,6 +154,13 @@ function updateBooking(db, actor, action, today, now, stamp) {
   } else if (type === 'cancel') {
     allow(actor.id === clientId || actor.id === providerId)
     conflict(!['pending', 'accepted'].includes(status), 'La reserva ya no se puede cancelar.')
+    if (actor.id === providerId && status === 'accepted' && date + time > today + now) {
+      db.prepare('INSERT INTO withdrawn (bookingId,providerId) VALUES (?,?)').run(id, actor.id)
+      db.prepare("UPDATE bookings SET status = 'pending', providerId = NULL WHERE id = ?").run(id)
+      notice(clientId, 'Buscando reemplazo', 'El prestador se retiró de ' + summary +
+        '. Conservamos la hora y el precio. Puedes esperar o cancelar desde Mis reservas.')
+      return
+    }
     db.prepare("UPDATE bookings SET status = 'cancelled', cancelledBy = ? WHERE id = ?").run(
       actor.id,
       id,

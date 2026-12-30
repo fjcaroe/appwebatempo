@@ -1,0 +1,47 @@
+.weekly-payout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--green);
+  background: var(--tint);
+  border-radius: 14px;
+  padding: 15px 16px;
+  margin-block: 16px;
+}
+.weekly-gross {
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.weekly-payout > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.weekly-payout strong {
+  display: block;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.weekly-payout > div > p,
+.admin .weekly-payout > div > p {
+  margin-top: 2px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.weekly-payout > div > small,
+.admin .weekly-payout > div > small {
+  display: block;
+  margin-top: 5px;
+  font-size: 13px;
+  color: #416154;
+  line-height: 1.5;
+}
+.settlement .weekly-stamp {
+  display: block;
+  font-size: 12px;
+  white-space: normal;
+  margin-top: 4px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

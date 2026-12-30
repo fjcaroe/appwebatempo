@@ -6,7 +6,7 @@ Agenda web para solicitar un servicio de precio fijo y asignarlo al primer prest
 
 El piloto comparte una agenda persistente en PostgreSQL. Las reservas, los avisos y los cambios de estado se guardan de verdad. Usa información ficticia. Evita documentos de identidad, datos bancarios y teléfonos de terceros. El pago, el reembolso y la transferencia son simulaciones.
 
-## Probar el piloto sin correo
+## Probar el piloto con un alias
 
 1. Abre [Crear cuenta](https://sengo-qa.stepsapp.cl/#registro) y elige un usuario único de 4 a 24 caracteres y una clave exclusiva de al menos 12 caracteres.
 2. Guarda el código de recuperación en un gestor de contraseñas. Confirma los últimos seis caracteres y pulsa **Crear cuenta**. No compartas el código con el equipo.
@@ -53,6 +53,33 @@ El prestador puede completar título, presentación, experiencia, servicios, com
 
 Desde el avatar de **Administración** elige **Mi contraseña** para definir una clave privada de 14 caracteres o más y hasta 72 bytes. El código público de recuperación queda deshabilitado para ese rol.
 
+### Selector de perfiles en QA
+
+Las cuentas de prueba habilitadas pueden usar la barra superior o **Mi cuenta → Cambiar perfil** para alternar entre Cliente, Prestador y Administración según sus permisos. Cada pestaña recuerda su elección al recargar. Al iniciar una sesión nueva se abre el perfil original de prestador. La aprobación, las reservas, los avisos y los documentos corresponden a cada perfil. Para cambiar la clave del titular usa **Administración → Mi cuenta → Mi contraseña**. Al tener acceso administrativo se desactiva la recuperación pública por código para toda la cuenta.
+
+#### Probar una reserva desde ambos perfiles
+
+1. Con un prestador de QA aprobado, entra a **Perfil**. Si aún no tiene ficha, pulsa **Usar ficha de ejemplo**. Revisa los servicios, las comunas y los horarios. Al pulsar **Guardar perfil** la disponibilidad se publica en la agenda compartida.
+2. Desde la ficha guardada o la bandeja, elige **Probar como cliente**. Se cruzan los horarios de la ficha con los del servidor y se descartan las horas ocupadas. El filtro es temporal y puedes quitarlo con **Ver toda la oferta**. Cambiar de perfil por el menú superior abre la oferta normal.
+3. Elige una hora, simula el pago y pulsa **Cambiar a prestador**. Si la solicitud sigue disponible, se abre directamente para que puedas aceptarla. Cualquier prestador habilitado que reúna las condiciones puede tomarla primero.
+4. En el detalle de una reserva futura confirmada, ambos participantes pueden elegir **Agregar al calendario** para descargar un archivo iCalendar con la hora de Santiago. El evento es una copia. Si cambia o se cancela la reserva, actualiza tu calendario manualmente.
+5. En **Administración → Resumen** elige la semana y pulsa **Descargar cierre semanal (CSV)**. El archivo resume cada día de Santiago y el total del período en pesos chilenos, sin identificadores personales. Los reembolsos se agrupan por día del cobro original y los pagos a prestadores por día de finalización del servicio. El piloto guarda el estado actual de esas operaciones, sin una fecha independiente de devolución o transferencia.
+
+En una instalación de QA, aplica [006](supabase/migrations/006_qa_profiles.sql) tras 005 y ejecuta [la prueba de permisos](supabase/tests/qa_profiles.sql), que revierte sus datos. La migración deja el selector apagado para todas las cuentas. Para activarlo, verifica el UUID de la cuenta de prestador en Authentication y reemplaza los marcadores de UUID y de alias en [el script de habilitación](supabase/enable_qa_profiles.sql). Ejecútalo como propietario solo en QA. El script comprueba el alias y crea dos perfiles sin credenciales adicionales. Conserva la ficha y la verificación del prestador.
+
+Para revocar la selección conserva los perfiles y su historial. Ejecuta `update atempo_private.profiles set qa_switch=false where id='<UUID verificado>'::uuid and qa_switch returning id;`. Comprueba que se actualizó solo el titular. La siguiente operación con rol seleccionado se rechaza. La protección de recuperación permanece mientras exista el perfil administrativo asociado.
+
+### Consultar la actividad en QA
+
+Aplica [007](supabase/migrations/007_activity.sql) después de 006 y antes de desplegar esta versión. Ejecuta [la prueba de actividad](supabase/tests/activity.sql) como propietario en QA. Crea perfiles ficticios y revierte la transacción al terminar. No se importan eventos anteriores.
+
+1. En el piloto selecciona **Administración → Actividad**. Elige las últimas 24 horas o los últimos 7, 30 o 90 días. La hora se muestra en Santiago. Pulsa **Actualizar** para incorporar eventos nuevos.
+2. Para una consulta sobre **Demo sin cuenta**, pide el código de sesión de 12 caracteres que aparece sobre la agenda. Escríbelo en **Buscar** o pulsa el código de un evento. Se renueva tras 30 minutos sin actividad al registrar la siguiente interacción. Varias visitas pueden pertenecer a una misma persona.
+3. Para el piloto selecciona **Con cuenta**. Busca el alias o la referencia de reserva. Al pulsar una sesión se muestran también las demás pantallas e interacciones del período, aunque hubieras filtrado por acciones. Los totales cubren toda la selección. **Ver más eventos** carga otras 50 filas como máximo.
+4. Las pantallas, interacciones y operaciones simuladas dependen de la conexión del navegador. En el piloto, una acción **Confirmada** se guarda en la misma transacción que la operación. El panel distingue consultar una solicitud de aceptarla y abrir el pago de solicitar la reserva.
+
+La agenda de la demo web continúa en el navegador. Restaurar la demo solo restablece esa agenda. Las versiones locales y el archivo portátil no envían actividad.
+
 ### Probar el circuito con cuentas separadas
 
 1. **Prestador** completa la ficha y entrega una muestra generada en **Documentos**. En el piloto compartido el envío es privado y permite una solicitud pendiente por persona.
@@ -71,20 +98,57 @@ Los enlaces guardados al dominio anterior reciben una redirección temporal en `
 
 Para retirar la compatibilidad con el dominio anterior, elimina la variable opcional `ATEMPO_LEGACY_ORIGIN` y su asociación de dominio una vez terminada la transición. Mantén el proyecto de Supabase, los identificadores internos y los códigos de recuperación existentes.
 
+### Reservas y operación en QA
+
+Después de 007 aplica, una sola vez y en este orden, [008](supabase/migrations/008_contact.sql), [009](supabase/migrations/009_booking_requests.sql) y [010](supabase/migrations/010_guard.sql). Como propietario de QA puedes comprobar los contratos con [contactos](supabase/tests/contact.sql), [reintentos](supabase/tests/booking_requests.sql) y [límites](supabase/tests/guard.sql). Las pruebas terminan en `rollback` y solo pueden avanzar los contadores de secuencias.
+
+- En la ficha de alta, usa una dirección ficticia como `cliente@example.test`. En **Mi cuenta → Correo de contacto** puedes modificarla o retirarla para los próximos avisos. La dirección es privada y común a tus perfiles. El acceso por alias y la recuperación siguen siendo independientes. La campana permite filtrar, abrir la reserva y descargar la copia de correo de prueba en formato EML.
+- En **Cliente → Reservar**, elige una hora y pulsa **Continuar al pago → Probar otro resultado**. Prueba un rechazo, reintenta y deja el pago pendiente. Comprueba que no aparece en Mis reservas. Al aprobar, la agenda vuelve a comprobar el precio y la disponibilidad. Un reintento de la misma solicitud devuelve la reserva existente. Cada reserva tiene una comisión fijada al crearla.
+- En **Prestador**, acepta una solicitud futura y solicita un reemplazo. El cliente conserva la hora y el valor. El prestador que se retiró queda excluido. Otro prestador elegible puede aceptar y el cliente puede cancelar. En una reserva terminada o cancelada, **Volver a reservar** prepara una solicitud con la tarifa vigente y exige confirmar el horario y el pago.
+- En **Administración → Operación** revisa las solicitudes sin cobertura, los reemplazos y los vencimientos. Los horarios sugeridos son estimaciones y no cambian la reserva. **Ver historial** filtra por código exacto. En **Resumen**, **Simular comisión** permite evaluar volumen y costos mensuales sin modificar las tarifas. **Ver desglose** separa montos, comisión y liquidaciones semanales por prestador.
+
+### Mural, plazos y liquidaciones
+
+Tras 010, aplica en orden [011](supabase/migrations/011_board.sql), [012](supabase/migrations/012_weekly.sql) y [013](supabase/migrations/013_rules.sql) como propietario de la base de QA. La 012 registra una tarea con pg_cron. Ejecuta las pruebas de [mural](supabase/tests/board.sql), [liquidación](supabase/tests/weekly.sql) y [plazos](supabase/tests/rules.sql) en QA. Cada una revierte sus cambios, salvo el avance normal de las secuencias. Con una base anterior, la interfaz oculta las opciones que aún no devuelve el servidor.
+
+1. En **Administración → Configuración** ajusta la comisión, la tarifa mínima del mural, la anticipación mínima, los dos avisos de cancelación y el horario del corte. **Simular lanzamiento** permite variar el costo de desarrollo, la fecha y los supuestos del negocio. Las cifras son ficticias. Guardar un escenario lo conserva solo en ese navegador para la cuenta administradora.
+2. En **Prestador → Mural**, con identidad aprobada y ficha con horario, publica un servicio fuera del catálogo. Para una prueba rápida en la demo, elige **Paseo de perros** en Providencia y cambia al prestador Martín Silva para responder.
+3. En **Cliente → Mural**, elige un aviso y una hora y ofrece, por ejemplo, $15.000. El mínimo inicial es $10.000. El prestador puede aceptar o rechazar. Al aceptar, el cliente puede pagar en el simulador. La reserva se confirma al aprobar el pago, previa revisión de disponibilidad. Un reintento del mismo pago devuelve la reserva. El servicio sigue separado del catálogo.
+4. En **Mis reservas** o **Mi agenda** revisa el plazo de cancelación. La anticipación inicial es de 60 minutos. Se pide aviso de 120 minutos al cliente y 240 al prestador, con un límite editable de 0 a 99 % del tiempo disponible. Con el 50 % inicial, una reserva a dos horas exige solo una hora de aviso. Si nunca se asignó un prestador o falta el reemplazo, el cliente puede recuperar el importe simulado incluso si ya pasó la hora. Los plazos de cada reserva quedan fijos. Los cambios no se aplican a reservas anteriores.
+5. En **Ingresos** y **Resumen** revisa el monto pagado por el cliente, la comisión a cargo del prestador y el líquido. Para nuevos servicios completados, la base revisa cada hora si corresponde aplicar el corte. Por defecto se simula el jueves a las 09:00 de Santiago e incluye hasta el domingo anterior. Un cambio de horario reprograma los pendientes automáticos. Los servicios históricos sin fecha se liquidan manualmente. El cierre genera un registro por reserva y admite reintentos sin duplicados.
+
+Aplica también [014](supabase/migrations/014_mural_limits.sql) y [015](supabase/migrations/015_notice_cap.sql). Comprueba [los límites del mural](supabase/tests/mural_limits.sql) y [el aviso proporcional](supabase/tests/notice_cap.sql). La tarifa visible del servicio es pública. El monto acordado queda en cada reserva y oferta. Las ofertas anteriores sin anticipación suficiente se retiran al enviar otra.
+
+En el piloto con cuenta los parámetros operativos son compartidos. En **/demo** el mural y los parámetros se guardan solo en el navegador, la liquidación se simula al abrir o actualizar y el escenario financiero se descarta al cerrar. La variante de desarrollo SQLite mantiene el catálogo básico. Ninguna de estas liquidaciones transfiere dinero a una cuenta externa.
+
+#### Seis avisos de ejemplo
+
+Antes de ejecutar la carga de ejemplos o las pruebas SQL de acceso al simulador, define en la misma sesión PostgreSQL `SET atempo.test_handle_a = 'alias_de_prueba_a'` y `SET atempo.test_handle_b = 'alias_de_prueba_b'` con dos alias verificados en QA. Los scripts abortan si falta alguno.
+
+El piloto con cuenta guarda los avisos y las ofertas en Supabase. El [script exclusivo de QA](supabase/seed_qa_board.sql) carga seis avisos de ejemplo con dos prestadores de prueba ya habilitados. Respeta los cupos y comprueba que el perfil de cliente de la segunda cuenta vea horas libres. Repetir la carga conserva los avisos cerrados y las ofertas existentes. Los datos ficticios se identifican en la descripción.
+
+En QA, con el perfil **Cliente** de la segunda cuenta, elige **Ayuda con el celular** en Vitacura. Envía una oferta, cambia a **Prestador** y abre **Mural → Ofertas recibidas**. Acepta la oferta y vuelve a **Cliente → Mural → Mis ofertas** para simular el pago. Los avisos de Providencia, Ñuñoa y San Miguel los responde la primera cuenta.
+
+### Mercado Pago en pruebas
+
+El emulador local de Sengo está disponible en el piloto y en la demo. Los resultados pendiente, rechazo y reintento se registran como interacciones. La reserva del piloto se audita al confirmar la transacción. La demo conserva la reserva en el navegador. No se solicitan números reales de tarjeta.
+
+El acceso separado a Checkout Pro está apagado por defecto. Para una prueba posterior, configura en Cloud Run las referencias a versiones de Secret Manager para `MP_TEST_ACCESS_TOKEN` y `MP_TEST_PAYER_EMAIL`. Usa solo cuentas de prueba chilenas de vendedor y comprador distintos. Limita la lectura de esas versiones al servicio de QA. La configuración requiere ambos valores. No los agregues al repositorio ni a la imagen.
+
+El servidor consulta la orden externa y verifica vendedor, país, moneda, importe, referencia, estado y medio de pago antes de crear la reserva. Al volver del proveedor, consulta el resultado desde la misma pestaña. El seguimiento depende de esa pestaña y no inmoviliza una hora. Una operación aprobada sin disponibilidad requiere revisión. La prueba de extremo a extremo con el proveedor, la conciliación por webhook, la política de reembolsos y los pagos a prestadores siguen pendientes antes de operar con dinero.
+
 ### Publicación de cambios
 
-Desde una copia limpia, con Node 24 o posterior, instala las dependencias y ejecuta `npm test`. Revisa `gcloud meta list-files-for-upload .`. La configuración de QA se conserva al actualizar el servicio existente. Para validar una revisión sin dirigirle tráfico ejecuta lo siguiente.
+La publicación de QA usa una revisión candidata sin tráfico. Revisa la [guía de CI y SonarQube](docs/ci.md) para publicar desde GitHub Actions. Para una ejecución local autorizada usa Node 24, una sesión de Google Cloud con acceso al proyecto y una copia revisada del código.
 
 ```sh
-gcloud run deploy atempo-qa --source=. --region=us-central1 --project=stepsconsulting --no-traffic --tag=pilot
+npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
+npm run check
+npm audit --audit-level=high
+npm run deploy:qa
 ```
 
-Usa la URL etiquetada para verificar GET / y /demo (200), GET /api/state (404) y POST /pilot/state con JSON vacío, origen canónico y sin cookies (401). Consulta la revisión anterior y la candidata antes de cambiar el tráfico. Reemplaza el marcador por el identificador de revisión comprobado.
-
-```sh
-gcloud run services describe atempo-qa --region=us-central1 --project=stepsconsulting --format="yaml(status.traffic,status.latestReadyRevisionName)"
-gcloud run services update-traffic atempo-qa --region=us-central1 --project=stepsconsulting --to-revisions=REVISION=100
-```
+El comando de publicación siempre apunta a `stepsconsulting / us-central1 / atempo-qa`. Repite las pruebas y compara el inventario de Google Cloud con el conjunto permitido. Verifica la aplicación, los gráficos, la demo y el rechazo de solicitudes anónimas en la candidata. Antes de mover el tráfico, comprueba que la revisión activa siga siendo la original. Si falla la verificación del dominio después del cambio, intenta volver a la revisión anterior. No ejecuta migraciones.
 
 La prueba manual `node scripts/check-access.mjs --qa --candidate` crea un prestador sintético sin reservas y recorre alta, ficha, recuperación y cierre. Omite `--candidate` para verificar la URL pública. Solo se imprimen resultados.
 
@@ -103,18 +167,20 @@ Para mostrar el alta de un prestador, elige *Crear cuenta*. Un perfil pendiente 
 
 ## Decisiones para validar con el cliente
 
-- Marca y catálogo provisionales. Las tres comunas de ejemplo son Providencia, Ñuñoa y San Miguel. No se pide GPS.
-- Bloques de una hora de 08:00 a 19:00, con hasta 90 días de anticipación en hora de Santiago. Se reserva sin elegir prestador. Falta definir cómo se acuerda el lugar exacto y qué ocurre si nadie acepta a tiempo.
+- Marca y catálogo provisionales. Las comunas de ejemplo son Providencia, Ñuñoa, San Miguel y Vitacura. No se pide GPS.
+- Bloques de una hora de 08:00 a 19:00, con hasta 90 días de anticipación en hora de Santiago. En el catálogo se reserva sin elegir prestador. En el mural se oferta al autor del aviso. Falta definir cómo se acuerda el lugar exacto y qué ocurre si nadie acepta a tiempo.
 - Precio y comisión se fijan al solicitar. El pago simulado se registra al crear la solicitud. En el piloto, si el prestador cancela antes de la hora, se busca reemplazo sin generar un segundo cobro ni una multa. La cancelación del cliente revierte el total simulado. Deben acordarse el momento del cobro, las penalidades y el plazo de devolución.
-- La recaudación se muestra por semana del cargo descontando sus devoluciones. La transferencia se calcula por semana de finalización, de lunes a domingo. El panel registra la transferencia simulada manualmente.
-- La verificación de identidad es una aprobación administrativa de prueba. Los correos se ven en la campana y no salen del equipo.
+- La recaudación se muestra por semana del cargo descontando sus devoluciones. La liquidación se calcula por semana de finalización, de lunes a domingo. Antes de habilitar dinero real hay que validar la operación comercial y legal y la modalidad admitida por el proveedor de pagos.
+- La verificación de identidad es una aprobación administrativa de prueba. Los correos se ven en la campana. El piloto guarda las copias en la base sin despacharlas al exterior.
 
 ## Desarrollo
 
+Consulta la [arquitectura del proyecto](docs/arquitectura.md) y las [comprobaciones de integración](docs/ci.md) antes de agregar una funcionalidad.
+
 React 19 y TypeScript componen la interfaz. Cloud Run usa Node.js con Supabase Auth y PostgreSQL. La API local usa SQLite. El empaquetado con esbuild genera la web y la copia de una sola página. La fuente Geist se sirve desde el proyecto y el paisaje de Santiago se dibuja en SVG.
 
-- `src/Reserve.tsx`, `src/Santiago.tsx`, `src/Bookings.tsx` y `src/Admin.tsx` implementan las vistas.
-- `src/types.ts` define el contrato. `src/offline.ts` implementa la variante portátil para una pestaña.
+- `src/features/bookings/Reserve.tsx`, `src/shared/ui/Santiago.tsx`, `src/features/bookings/Bookings.tsx` y `src/features/admin/Admin.tsx` implementan las vistas.
+- `src/domain/types.ts` define el contrato. `src/infrastructure/demo/offline.ts` implementa la variante portátil para una pestaña.
 - `server/actions.mjs`, `server/store.mjs` y `server/schema.sql` contienen las reglas, las transacciones y las restricciones de persistencia.
 - `npm test` comprueba tipos, compila y ejecuta las pruebas de API, persistencia e interacción con React mediante jsdom. Estas últimas no comprueban la apariencia en un navegador real.
 

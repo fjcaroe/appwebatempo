@@ -116,16 +116,29 @@ test('dos aceptaciones simultáneas por HTTP dejan una sola asignación y un sol
   assert.equal(response.status, 409)
 })
 
-test('ambas partes pueden cancelar, se notifica al destinatario y se libera el bloque', (t) => {
+test('al retirarse el prestador se conserva el bloque hasta que el cliente cancele', (t) => {
   const store = fixture(t)
-  for (const actorId of ['c1', 'p1']) {
+  for (const recipient of ['p1','p2']) {
     const { id } = store.act(request)
     store.act({ type: 'accept', id, actorId: 'p1' })
     assert.throws(() => store.act({ type: 'cancel', id, actorId: 'p2' }), { status: 403 })
-    const { state } = store.act({ type: 'cancel', id, actorId })
-    assert.equal(state.bookings[0].cancelledBy, actorId)
+    if (recipient === 'p2') {
+      const { state } = store.act({ type:'cancel', id, actorId:'p1' })
+      const booking = state.bookings[0]
+      assert.equal(booking.status,'pending')
+      assert.equal(booking.providerId,null)
+      assert.equal(booking.replacement,true)
+      assert.deepEqual(booking.withdrawnIds,['p1'])
+      assert.ok(state.notices.some(n => n.bookingId === id && n.userId === 'c1' && n.subject.includes('reemplazo')))
+      assert.throws(() => store.act(request), { status:409 })
+      assert.throws(() => store.act({ type:'accept', id, actorId:'p1' }), {status:409})
+      const replacement = store.act({ type:'accept', id, actorId:'p2' }).state.bookings[0]
+      assert.equal(replacement.providerId,'p2')
+      for (const key of ['id','time','date','price','commission']) assert.equal(replacement[key],booking[key])
+    }
+    const { state } = store.act({ type: 'cancel', id, actorId:'c1' })
+    assert.equal(state.bookings[0].cancelledBy, 'c1')
     assert.equal(state.bookings[0].status, 'cancelled')
-    const recipient = actorId === 'p1' ? 'c1' : 'p1'
     assert.ok(
       state.notices.some(
         (n) => n.bookingId === id && n.userId === recipient && n.subject.includes('cancelada'),

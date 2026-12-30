@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createHmac, randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { checkoutPro } from './checkout.mjs'
+import { createGuard } from './guard.mjs'
 
 const security = {
   'Cache-Control': 'private, no-store',
@@ -15,15 +18,87 @@ const security = {
   'Content-Security-Policy': "default-src 'none'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:",
 }
 
-const apiNames = new Set(['login','signup','recover','logout','state','action','password'])
+const apiNames = new Set(['login','signup','recover','logout','state','action','password','track','activity','checkout','payment'])
 const actions = new Set(['professional','register','book','cancel','accept','complete','rate','read','fee','service','area','payout','document','documentView','documentReview'])
+for (const action of ['boardPost','boardClose','boardOffer','boardDecide','boardWithdraw','boardBook','boardPrice','weeklySettings','bookingRules']) actions.add(action)
+const pages = new Map([
+  ['client', new Set(['reservar','reservas'])],
+  ['provider', new Set(['bandeja','agenda','ingresos','perfil','documentos'])],
+  ['admin', new Set(['resumen','operacion','revision','personas','configuracion','actividad'])],
+])
+for (const paths of pages.values()) paths.add('mural')
+const pilotOnlyPages = new Set(['perfil','documentos','operacion','revision','actividad'])
+const interactions = new Set(['help','notices','checkout','receipt','detail','request','contact','calendar',
+  'paymentPending','paymentRejected','paymentRetry',
+  'exportWeek','exportOperations','example','switch','login','logout','profile','reset'])
+const demoActions = new Set([...actions,'replace','verify','reset'])
+actions.add('notificationEmail')
+const visitId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+function exactFields(value, fields) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value,field))
+}
+function validBatch(body) {
+  const {source,role,visit,events} = body
+  const allowed = pages.get(role)
+  if (!exactFields(body,['source','role','visit','events']) || !['demo','pilot'].includes(source) ||
+      !allowed || typeof visit !== 'string' || !visitId.test(visit) ||
+      !Array.isArray(events) || !events.length || events.length > 12) return false
+  return events.every(item => {
+    if (!exactFields(item,['kind','event','page']) || !allowed.has(item.page)) return false
+    if (source === 'demo' && pilotOnlyPages.has(item.page)) return false
+    if (item.kind === 'view') return item.event === 'view'
+    if (item.kind === 'interaction') return interactions.has(item.event)
+    // Las operaciones del piloto solo se registran al completarse en la base.
+    return item.kind === 'action' && source === 'demo' && demoActions.has(item.event)
+  })
+}
+function validFilters(body) {
+  const {days,source,query,kind,cursor} = body
+  return exactFields(body,['days','source','query','kind','cursor']) &&
+    [1,7,30,90].includes(days) && ['all','pilot','demo'].includes(source) &&
+    typeof query === 'string' && query.length <= 64 && !/[\u0000-\u001f\u007f]/.test(query) &&
+    ['all','view','interaction','action'].includes(kind) &&
+    (cursor === null || (Number.isSafeInteger(cursor) && cursor > 0))
+}
+// El total limita también el tamaño del mapa si un visitante rota su identificador.
+function eventBudget() {
+  const visits = new Map()
+  let expires = 0, total = 0
+  return (visit,size) => {
+    const now = Date.now()
+    if (now >= expires) {
+      expires = now + 60000
+      total = 0
+      visits.clear()
+    }
+    const count = (visits.get(visit) ?? 0) + size
+    if (count > 120 || total + size > 1200) return false
+    visits.set(visit,count)
+    total += size
+    return true
+  }
+}
+
 const json = (res,status,body) => {
+  if (res.writableEnded || res.destroyed || res.headersSent) return
+  if ((status===429 || status===503) && !res.hasHeader('Retry-After'))
+    res.setHeader('Retry-After',status===429?'60':'15')
   const data = Buffer.from(JSON.stringify(body))
   res.writeHead(status,{...security,'Content-Type':'application/json; charset=utf-8','Content-Length':data.length}).end(data)
 }
 const fail = (res,status,error) => json(res,status,{error})
+function activityFailure(res,result) {
+  if (result.data?.code === 'PT400') return fail(res,400,'Solicitud de actividad no válida.')
+  if (result.status === 401 || result.data?.code === 'PT401') return fail(res,401,denied)
+  if (result.status === 429 || result.data?.code === 'PT429') return fail(res,429,'Espera un minuto y vuelve a intentar.')
+  if (result.status === 403 || ['P0001','PT403','42501'].includes(result.data?.code))
+    return fail(res,403,'Perfil no autorizado.')
+  return fail(res,503,'No fue posible conectar con el registro de actividad.')
+}
 const cookie = (k,v,age) => '__Host-atempo-' + k + '=' + v + '; Max-Age=' + age + '; Path=/; Secure; HttpOnly; SameSite=Strict'
 function session(res,user) {
+  if (res.writableEnded || res.destroyed || res.headersSent) return
   res.setHeader('Set-Cookie', [
     cookie('access',user?.access_token ?? '',user ? Math.max(1,Number(user.expires_in || 3600)-60) : 0),
     cookie('refresh',user?.refresh_token ?? '',user ? 604800 : 0),
@@ -35,21 +110,76 @@ function cookieValue(req,key) {
   return value && /^[A-Za-z0-9._~-]{1,6400}$/.test(value) ? value : ''
 }
 const denied = 'Tu sesión terminó. Vuelve a ingresar.'
+// Solo detecta el cambio de cuenta entre pestañas. Supabase valida el token y
+// PostgreSQL comprueba el rol y el titular en cada consulta o escritura.
+function matchesAccount(access,expected) {
+  try {
+    const claims = JSON.parse(Buffer.from(access.split('.')[1], 'base64url').toString('utf8'))
+    return claims.sub === expected
+  } catch { return false }
+}
+// Las estructuras admitidas son objetos cortos, fichas y listas de identificadores.
+// Acotar la forma antes de reenviar JSON impide trabajo recursivo sin límite.
+function boundedShape(data) {
+  let fields = 0
+  function visit(value, depth) {
+    if (!value || typeof value!=='object') return true
+    if (depth>5) return false
+    for (const field in value) {
+      if (++fields>1024 || field.length>80 || !visit(value[field],depth+1)) return false
+    }
+    return true
+  }
+  return visit(data,0)
+}
 async function input(req,limit) {
   let size=0
   const chunks=[]
-  for await(const chunk of req) {
+  for await(const chunk of req.iterator({destroyOnReturn:false})) {
     size+=chunk.length
-    if(size>limit) throw new RangeError()
+    if(size>limit) { req.resume(); throw new RangeError() }
     chunks.push(chunk)
   }
   const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
   if (size > (body?.type==='document' ? 410000 : body?.type==='professional' ? 98304 : 16384)) throw new RangeError()
+  if (!boundedShape(body)) throw new RangeError()
   return body
 }
 
+// Un fallo sostenido de un proveedor no debe ocupar todas las conexiones.
+// El siguiente intento después de la pausa actúa como sonda, sin reenvíos.
+export function dependencyGate(now=Date.now) {
+  let failures=0, until=0, testing=false, version=0, pending=0
+  return async operation => {
+    if (pending>=24 || testing || now()<until) return {ok:false,status:503,data:null}
+    pending++
+    const startVersion=version
+    testing=until>0
+    let result
+    try {
+      result=await operation()
+      return result
+    } finally {
+      pending--
+      if (version===startVersion) {
+        const failed=!result || result.status>=500
+        if (failed && (testing || ++failures>=5)) {
+          version++
+          until=now()+15000
+          failures=0
+        } else if (!failed) {
+          failures=0
+          until=0
+        }
+        testing=false
+      }
+    }
+  }
+}
+
 // Cada solicitud se ejecuta como su usuario. Nunca se utiliza una clave de servicio.
-function createApi({url,key,origin,legacyOrigin,request=fetch,signupOpen=false}){
+function createApi({url,key,origin,legacyOrigin,request=fetch,signupOpen=false}, payments){
+  const withinEventBudget = eventBudget()
   const origins=new Set([origin])
   if(legacyOrigin!==undefined) origins.add(legacyOrigin)
   if(!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url)
@@ -57,25 +187,34 @@ function createApi({url,key,origin,legacyOrigin,request=fetch,signupOpen=false})
      || legacyOrigin===origin
      || [...origins].some(value=>!/^https:\/\/[a-z0-9.-]+$/.test(value)))
     throw Error('Configuración incompleta de Atempo.')
+  const gates = {auth:dependencyGate(),access:dependencyGate(),activity:dependencyGate(),agenda:dependencyGate()}
   async function supabase(path,payload,access='',method=payload===undefined?'GET':'POST'){
-    const reply=await request(url+path,{
-      method,redirect:'error',signal:AbortSignal.timeout(path.startsWith('/functions/') ? 20000 : 10000),
-      headers:{apikey:key,'Content-Type':'application/json',...(access ? {Authorization:'Bearer '+access} : {})},
-      body:payload===undefined ? undefined : JSON.stringify(payload)
+    const group = path.startsWith('/auth/')?'auth':path.startsWith('/functions/')?'access':
+      /\/(atempo_activity|atempo_track)$/.test(path)?'activity':'agenda'
+    return gates[group](async()=>{
+      const reply=await request(url+path,{
+        method,redirect:'error',signal:AbortSignal.timeout(group==='access' ? 20000 : 10000),
+        headers:{apikey:key,'Content-Type':'application/json',...(access ? {Authorization:'Bearer '+access} : {})},
+        body:payload===undefined ? undefined : JSON.stringify(payload)
+      })
+      const data=await reply.json().catch(()=>null)
+      return {ok:reply.ok,status:reply.status,data}
     })
-    const data=await reply.json().catch(()=>null)
-    return {ok:reply.ok,status:reply.status,data}
   }
   // Límite adicional por instancia para la pasarela de acceso.
   const attempts=new Map()
-  function withinLimit(email) {
+  const salt=randomBytes(32)
+  let nextSweep=0
+  function withinLimit(value) {
+    const keyId=createHmac('sha256',salt).update(value).digest('base64url')
     const now=Date.now()
-    if(attempts.size>2000) {
+    if(now>=nextSweep) {
+      nextSweep=now+60000
       for(const [id,r] of attempts) if(now>=r.until) attempts.delete(id)
-      if(attempts.size>2000 && !attempts.has(email)) return false
     }
-    let r=attempts.get(email)
-    if(!r || now>=r.until) attempts.set(email,r={count:0,until:now+60000})
+    let r=attempts.get(keyId)
+    if(!r && attempts.size>=2000) return false
+    if(!r || now>=r.until) attempts.set(keyId,r={count:0,until:now+60000})
     return ++r.count<=8
   }
   return async(req,res,name)=>{
@@ -83,11 +222,46 @@ function createApi({url,key,origin,legacyOrigin,request=fetch,signupOpen=false})
     if(!origins.has(req.headers.origin) || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))
       return fail(res,403,'Abre Sengo en su dirección oficial.')
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return fail(res,415,'Se requiere JSON.')
-    const limit = name==='action' ? 410000 : 16384
+    if (req.headers['content-encoding'] && req.headers['content-encoding']!=='identity')
+      return fail(res,415,'Se requiere JSON sin comprimir.')
+    const limit = name==='action' ? 410000 : name==='track' || name==='activity' ? 4096 : 16384
     if(Number(req.headers['content-length'])>limit)return fail(res,413,'Solicitud demasiado grande.')
+    if(name==='action' && !cookieValue(req,'access') && !cookieValue(req,'refresh'))return fail(res,401,denied)
     let body
     try {body=await input(req,limit)}catch(err){return fail(res,err instanceof RangeError?413:400,'Revisa la solicitud.')}
+    if(res.writableEnded || res.destroyed) return
     if(!body||typeof body!=='object'||Array.isArray(body))return fail(res,400,'Revisa la solicitud.')
+    if (name === 'track' || name === 'activity') {
+      const track = name === 'track'
+      if (track && !validBatch(body)) return fail(res,400,'Lote de actividad no válido.')
+      const role = req.headers['x-atempo-role']
+      let token = ''
+      // La demo usa exclusivamente la clave pública aunque se abra desde una sesión activa.
+      if (!track || body.source === 'pilot') {
+        token = cookieValue(req,'access')
+        if (!token) return fail(res,401,denied)
+        const account = req.headers['x-atempo-profile']
+        if (!account || !matchesAccount(token,account)) return fail(res,409,'Actualiza la página antes de continuar.')
+        if (role !== undefined && role !== (track ? body.role : 'admin')) return fail(res,403,'Perfil no autorizado.')
+      }
+      if (track) {
+        const {source,role,visit,events} = body
+        if (!withinEventBudget(visit.toLowerCase(),events.length)) return fail(res,429,'Límite de actividad alcanzado.')
+        const result = await supabase('/rest/v1/rpc/atempo_track',{
+          source_in:source, role_in:role, visit_in:visit, events_in:events,
+        },token)
+        if (!result.ok) return activityFailure(res,result)
+        return json(res,200,{ok:true})
+      }
+      if (!validFilters(body)) return fail(res,400,'Filtros no válidos.')
+      const {days,source,query,kind,cursor} = body
+      const result = await supabase('/rest/v1/rpc/atempo_activity',{
+        role_in:role ?? null, days_in:days, source_in:source, query_in:query.trim(), kind_in:kind, cursor_in:cursor,
+      },token)
+      if (!result.ok || !result.data || typeof result.data !== 'object' || Array.isArray(result.data))
+        return activityFailure(res,result)
+      return json(res,200,result.data)
+    }
     let access=cookieValue(req,'access')
     const refresh=cookieValue(req,'refresh')
     if(name==='logout'){
@@ -140,16 +314,42 @@ function createApi({url,key,origin,legacyOrigin,request=fetch,signupOpen=false})
       return json(res,200,{ok:true})
     }
     if(!access&&!refresh)return fail(res,401,denied)
+    const expected = req.headers['x-atempo-profile']
+    const role = req.headers['x-atempo-role']
+    const hosted = name==='checkout'||name==='payment'
+    if(hosted && !payments)return fail(res,404,'Checkout Pro de prueba no está configurado.')
+    if(hosted && (!expected || (role && role!=='client') || typeof body.requestId!=='string' ||
+        !visitId.test(body.requestId) || !exactFields(body,['requestId','date','time','serviceId','areaId','price',
+          ...(name==='payment' ? ['orderId','proof'] : [])])))return fail(res,400,'Datos de la orden no válidos.')
+    if(hosted && !withinLimit(name+':'+expected))return fail(res,429,'Espera un minuto antes de volver a intentarlo.')
+    if(role!==undefined && (!expected || !['client','provider','admin'].includes(role)))
+      return fail(res,400,'Revisa el perfil seleccionado.')
+    // Solo se pide un rol. La base comprueba la sesión y determina el perfil
+    // propio que corresponde al titular, incluso si se llama directo a la RPC.
+    const book=(payload,requestId)=>supabase('/rest/v1/rpc/atempo_book_once',{
+      request_id:requestId,role_in:role??null,payload
+    },access)
+    const once=name==='action' && body.type==='book' && Object.hasOwn(body,'requestId')
+    if(once && (!expected || typeof body.requestId!=='string' || !visitId.test(body.requestId)))
+      return fail(res,400,'Identificador de solicitud no válido.')
+    const call=()=>once ? book({...body,requestId:undefined},body.requestId) : role
+      ?supabase('/rest/v1/rpc/atempo_as',{role_in:role,payload:name==='action'?body:null},access)
+      :name==='action'
+        ?supabase('/rest/v1/rpc/atempo_act',{payload:body},access)
+        :supabase('/rest/v1/rpc/atempo_state',{},access)
     if(name==='password'){
       // La clave la elige el administrador desde su sesión autenticada de QA.
       if(!access || !req.headers['x-atempo-profile'])return fail(res,401,denied)
       const next=body.password
       if(typeof next!=='string' || Array.from(next).length<14 || Buffer.byteLength(next)>72 || next.includes('\0'))
         return fail(res,400,'Usa una clave de 14 caracteres o más y hasta 72 bytes.')
-      const identity=await supabase('/rest/v1/rpc/atempo_state',{},access)
+      const identity=await call()
+      if(identity.status===429 || identity.data?.code==='PT429')return fail(res,429,'Vuelve a intentarlo en un minuto.')
+      if(identity.data?.code==='P0001')return fail(res,403,'Perfil no autorizado.')
       if(!identity.ok)return fail(res,identity.status===401 ? 401 : 503,'Actualiza la página e inténtalo otra vez.')
-      const id=identity.data?.actorId
-      if(id!==req.headers['x-atempo-profile'] || !identity.data?.users?.some(u=>u.id===id && u.role==='admin'))
+      const actor=identity.data?.actorId
+      const id=identity.data?.accountId ?? actor
+      if(id!==expected || !identity.data?.users?.some(u=>u.id===actor && u.role==='admin'))
         return fail(res,403,'Solo puede cambiarla el titular de la cuenta administrativa.')
       if(!withinLimit('clave:'+id))return fail(res,429,'Vuelve a intentar en un minuto.')
       const changed=await supabase('/auth/v1/user',{password:next},access,'PUT')
@@ -157,25 +357,27 @@ function createApi({url,key,origin,legacyOrigin,request=fetch,signupOpen=false})
       return json(res,200,{ok:true})
     }
     if(name==='action' && (!actions.has(body.type)||Object.hasOwn(body,'actorId')))return fail(res,400,'Acción no permitida.')
-    const expected = req.headers['x-atempo-profile']
+    if(name==='action' && body.type==='notificationEmail' && (!expected || !exactFields(body,['type','contactEmail'])))
+      return fail(res,400,'Revisa el perfil y el correo de contacto.')
+    if(name==='action' && (body.type==='notificationEmail'||body.type==='register'&&Object.hasOwn(body,'contactEmail'))){
+      const email=body.contactEmail
+      if(typeof email!=='string' || email.length>254 || /[\r\n]/.test(email) ||
+        (!(body.type==='notificationEmail' && email==='') && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)))
+        return fail(res,400,'Revisa el correo de contacto.')
+    }
     function checkProfile() {
       // Detecta un cambio de cuenta entre pestañas antes de enviar la acción.
       // La autorización real siempre la hace PostgreSQL mediante auth.uid().
-      if (name !== 'action' || !expected) return true
-      try {
-        const claims = JSON.parse(Buffer.from(access.split('.')[1], 'base64url').toString('utf8'))
-        return claims.sub === expected
-      } catch { return false }
+      if (!expected || (name !== 'action' && !role && !hosted)) return true
+      return matchesAccount(access,expected)
     }
     const switched = () => fail(res,409,'Cambiaste de cuenta. Actualiza la página antes de continuar.')
     if (access && !checkProfile()) return switched()
-    const call=()=>name==='state'
-      ?supabase('/rest/v1/rpc/atempo_state',{},access)
-      :supabase('/rest/v1/rpc/atempo_act',{payload:body},access)
     let result=access?await call():{status:401}
     if(result.status===401 && refresh) {
       const fresh=await supabase('/auth/v1/token?grant_type=refresh_token',{refresh_token:refresh})
-      if(fresh.status>=500 || fresh.status===429)return fail(res,503,'No pudimos renovar la sesión. Reintenta.')
+      if(fresh.status===429)return fail(res,429,'Vuelve a intentarlo en un minuto.')
+      if(fresh.status>=500)return fail(res,503,'No pudimos renovar la sesión. Reintenta.')
       if(fresh.ok && fresh.data?.access_token && fresh.data?.refresh_token){
         session(res,fresh.data)
         access=fresh.data.access_token
@@ -185,8 +387,17 @@ function createApi({url,key,origin,legacyOrigin,request=fetch,signupOpen=false})
     }
     if(result.status===401){session(res,null);return fail(res,401,denied)}
     if(!result.ok||!result.data){
+      if(result.status===429 || result.data?.code==='PT429')return fail(res,429,'Espera un minuto y vuelve a intentar.')
+      if(result.data?.code==='PT400')return fail(res,400,'Revisa los datos ingresados.')
+      if(result.data?.code==='PT403')return fail(res,403,'Este perfil no tiene permiso para continuar.')
       if(result.data?.code==='P0001')return fail(res,409,String(result.data.message).slice(0,240))
       return fail(res,503,'No pudimos sincronizar tu cuenta. Reintenta en unos instantes.')
+    }
+    if(hosted){
+      try {
+        const payment=await payments({phase:name,state:result.data,body,book})
+        return payment.error ? fail(res,payment.status,payment.error) : json(res,200,payment.data)
+      } catch { return fail(res,503,'No pudimos verificar el pago de prueba en Mercado Pago. Inténtalo más tarde.') }
     }
     if(name==='state'&&result.data.actorId===null){
       const user=await supabase('/auth/v1/user',undefined,access)
@@ -204,23 +415,39 @@ export function createPreview(config) {
   if(!policy?.includes("script-src 'sha256-")||!policy.includes("default-src 'none'"))throw Error('Demo sin política de contenido.')
   const demo=[html,'text/html; charset=utf-8',policy+"; frame-ancestors 'none'"]
   const files=new Map([['/demo',demo],['/demo/',demo],['/',demo]])
-  const api=config?createApi(config):null
+  const payments=config?checkoutPro({origin:config.origin,...config.mercadoPago}):null
+  const api=config?createApi(config,payments):null
   if(api){
+    // La copia descargable sigue aislada. Solo la demo servida junto a la API
+    // permite informes hacia su propio origen, sin modificar el script firmado.
+    const marker = '<meta name="sengo-activity" content="enabled">'
+    const webPolicy = policy+"; connect-src 'self'"
+    const webHtml = html.toString('utf8').replace(policy,webPolicy).replace('<head>','<head>'+marker)
+    const webDemo = [Buffer.from(webHtml),'text/html; charset=utf-8',webPolicy+"; frame-ancestors 'none'"]
+    files.set('/demo',webDemo)
+    files.set('/demo/',webDemo)
     for(const [path,name,mime] of [
       ['/','index.html','text/html; charset=utf-8'],['/main.js','pilot.js','text/javascript; charset=utf-8'],
       ['/main.css','pilot.css','text/css; charset=utf-8'],['/geist.woff2','geist.woff2','font/woff2'],['/mark.svg','mark.svg','image/svg+xml']
     ]) {
       let data = file(name)
-      if(path==='/' && config.signupOpen) {
-        data = Buffer.from(data.toString('utf8').replace('<head>','<head><meta name="atempo-signup" content="open">'))
+      if(path==='/') {
+        const signup = config.signupOpen ? '<meta name="atempo-signup" content="open">' : ''
+        const pay = payments ? '<meta name="sengo-checkout-pro" content="test">' : ''
+        data = Buffer.from(data.toString('utf8').replace('<head>','<head>'+marker+signup+pay))
       }
       files.set(path,[data,mime])
     }
   }
-  return createServer({requestTimeout:15000,headersTimeout:10000},async(req,res)=>{
+  const guard=createGuard()
+  return createServer({requestTimeout:15000,headersTimeout:10000,keepAliveTimeout:5000,
+    connectionsCheckingInterval:2000,maxHeaderSize:16384},async(req,res)=>{
     const path=req.url.split('?',1)[0]
-    if(api && path.startsWith('/pilot/') && apiNames.has(path.slice(7))){
-      try {return await api(req,res,path.slice(7))}
+    const route = api && path.startsWith('/pilot/') && apiNames.has(path.slice(7)) ? path.slice(7) : ''
+    if(!guard.enter(req,res,route || (files.has(path)||path==='/sesion-anterior'?'static':'unknown'))) return
+    if(req.url.length>2048)return fail(res,414,'Dirección demasiado larga.')
+    if(route){
+      try {return await api(req,res,route)}
       catch {if(!res.headersSent)return fail(res,503,'No pudimos conectar con Sengo. Inténtalo nuevamente.')}
       return
     }
@@ -244,7 +471,8 @@ if(import.meta.main ?? (process.argv[1] === fileURLToPath(import.meta.url))){
   if(!Number.isInteger(port)||port<1||port>65535)throw Error('PORT inválido.')
   const {SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:key,ATEMPO_ORIGIN:origin,ATEMPO_LEGACY_ORIGIN:legacyOrigin}=process.env
   const signupOpen = process.env.ATEMPO_SIGNUP === 'open'
-  const server=createPreview(url||key||origin||legacyOrigin?{url,key,origin,legacyOrigin,signupOpen}:undefined)
+  const mercadoPago={token:process.env.MP_TEST_ACCESS_TOKEN,payerEmail:process.env.MP_TEST_PAYER_EMAIL}
+  const server=createPreview(url||key||origin||legacyOrigin?{url,key,origin,legacyOrigin,signupOpen,mercadoPago}:undefined)
   process.once('SIGTERM',()=>server.close())
   process.once('SIGINT',()=>server.close())
   server.listen(port,'0.0.0.0',()=>console.log('Atempo listo en el puerto '+port))

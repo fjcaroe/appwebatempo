@@ -7,11 +7,15 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "build": "tsc --noEmit && node build.mjs",
+    "deploy:qa": "node scripts/deploy-simulador-qa.mjs",
+    "deploy:simulador-qa": "npm run deploy:qa",
+    "typecheck": "tsc --noEmit",
+    "architecture": "node scripts/architecture.mjs",
+    "build": "npm run typecheck && node build.mjs",
     "start": "node server/index.mjs",
     "demo": "npm run build && npm start",
-    "deploy:qa": "npm test && gcloud run deploy atempo-qa --project=stepsconsulting --region=us-central1 --source=. --port=8080 --cpu=1 --memory=256Mi --min-instances=0 --max-instances=2 --service-account=atempo-qa@stepsconsulting.iam.gserviceaccount.com --allow-unauthenticated",
-    "test": "npm run build && node --test"
+    "test": "npm run architecture && npm run build && node --test",
+    "check": "npm run architecture && npm run build && node scripts/coverage.mjs"
   },
   "dependencies": {
     "lucide-react": "0.468.0",
@@ -22,7 +26,11 @@
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
     "esbuild": "0.25.12",
-    "typescript": "5.9.3",
-    "jsdom": "29.1.1"
+    "istanbul-lib-coverage": "3.2.2",
+    "istanbul-lib-instrument": "6.0.3",
+    "istanbul-lib-report": "3.0.1",
+    "istanbul-reports": "3.2.0",
+    "jsdom": "29.1.1",
+    "typescript": "5.9.3"
   }
 }

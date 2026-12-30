@@ -1,26 +1,48 @@
-import { build } from 'esbuild'
+import { build as bundle } from 'esbuild'
 import { createHash } from 'node:crypto'
 import { cp, readFile, writeFile } from 'node:fs/promises'
 import { openStore } from './server/store.mjs'
 
-await cp('public', 'dist', { recursive: true })
+// La pasada adicional de cobertura genera variantes aisladas, nunca en dist.
+const run = process.env.SENGO_COVERAGE_DIR
+const build = run ? (await import('./scripts/coverage-client.mjs')).build : bundle
+const outdir = run ?? 'dist'
+await cp('public', outdir, { recursive: true })
 const config = {
-  entryPoints: ['src/main.tsx'],
+  entryPoints: ['src/app/main.tsx'],
+  metafile: true,
   bundle: true,
   external: ['/geist.woff2'],
   target: 'es2022',
-  outdir: 'dist',
+  outdir,
   minify: true,
   legalComments: 'eof',
   jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"', PORTABLE: 'false', PILOT: 'false' },
   logLevel: 'info',
 }
-await build(config)
-await build({ ...config, entryPoints: ['src/pilot.tsx'], define: { ...config.define, PILOT: 'true' } })
+// Validar el grafo efectivo, incluidos los estilos. Ninguna variante pública
+// debe importar el simulador, ni siquiera como código que el bundler eliminaría.
+async function buildInterface(options) {
+  const result = await build(options)
+  const pilot = options.define.PILOT === 'true'
+  const sources = Object.keys(result.metafile.inputs).map(file => file.replaceAll('\\', '/'))
+  const forecast = sources.filter(file => /^src\/(domain|features)\/forecast\//.test(file))
+  if (!pilot && forecast.length) throw new Error('Simulador privado en demo: ' + forecast.join(', '))
+  if (pilot && !forecast.includes('src/features/forecast/PrivateForecast.tsx')) {
+    throw new Error('Falta el simulador en el piloto')
+  }
+  if (pilot && sources.some(file => file.startsWith('src/infrastructure/demo/'))) {
+    throw new Error('El piloto no debe incluir la persistencia de la demo')
+  }
+  return result
+}
+
+await buildInterface(config)
+await buildInterface({ ...config, entryPoints: ['src/app/pilot.tsx'], define: { ...config.define, PILOT: 'true' } })
 
 // Archivo de presentación sin servidor, con la misma interfaz y una muestra reproducible.
-const portable = await build({
+const portable = await buildInterface({
   ...config,
   write: false,
   logLevel: 'silent',
@@ -72,4 +94,4 @@ const html = (await readFile('public/index.html', 'utf8'))
     '</body>',
     () => '<script>' + script + '</script>\n<!-- ' + license.replaceAll('--', '- -') + ' -->\n</body>',
   )
-await writeFile('dist/Atempo.html', html)
+await writeFile(outdir + '/Atempo.html', html)
