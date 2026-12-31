@@ -1,5 +1,7 @@
 # Sengo · piloto web
 
+Para retomar el desarrollo, lee [AGENTS.md](AGENTS.md) y [el estado del trabajo](docs/continuidad.md). Los [perfiles de trabajo](.codex/agents/) incluyen procedimientos para producto, interfaz, datos, API, pruebas y entrega.
+
 Agenda web para solicitar un servicio de precio fijo y asignarlo al primer prestador verificado que acepte. Incluye vistas de cliente, prestador y administración para presentar el flujo completo en una reunión.
 
 **[Piloto con cuenta](https://sengo-qa.stepsapp.cl/)** · **[Demo sin cuenta](https://sengo-qa.stepsapp.cl/demo)**
@@ -118,6 +120,8 @@ Tras 010, aplica en orden [011](supabase/migrations/011_board.sql), [012](supaba
 5. En **Ingresos** y **Resumen** revisa el monto pagado por el cliente, la comisión a cargo del prestador y el líquido. Para nuevos servicios completados, la base revisa cada hora si corresponde aplicar el corte. Por defecto se simula el jueves a las 09:00 de Santiago e incluye hasta el domingo anterior. Un cambio de horario reprograma los pendientes automáticos. Los servicios históricos sin fecha se liquidan manualmente. El cierre genera un registro por reserva y admite reintentos sin duplicados.
 
 Aplica también [014](supabase/migrations/014_mural_limits.sql) y [015](supabase/migrations/015_notice_cap.sql). Comprueba [los límites del mural](supabase/tests/mural_limits.sql) y [el aviso proporcional](supabase/tests/notice_cap.sql). La tarifa visible del servicio es pública. El monto acordado queda en cada reserva y oferta. Las ofertas anteriores sin anticipación suficiente se retiran al enviar otra.
+
+Después de 015, la [migración 016](supabase/migrations/20261230171455_sengo_qa_016_simulador_financiero_privado.sql) restringe el simulador privado a las parejas de cuenta y perfil administrativo autorizadas. La instalación por sí sola no concede acceso. Comprueba [los permisos](supabase/tests/forecast_access.sql) y [los cambios de perfil](supabase/tests/forecast_qa_roles.sql) con los alias de prueba indicados más abajo. El [ejecutor SQL](scripts/test-sql.mjs) ordena por nombre de archivo. Usa marcas de tiempo posteriores a la última migración para que los cambios nuevos queden al final.
 
 En el piloto con cuenta los parámetros operativos son compartidos. En **/demo** el mural y los parámetros se guardan solo en el navegador, la liquidación se simula al abrir o actualizar y el escenario financiero se descarta al cerrar. La variante de desarrollo SQLite mantiene el catálogo básico. Ninguna de estas liquidaciones transfiere dinero a una cuenta externa.
 
