@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # P06. Linux o WSL con PostgreSQL, auto_explain y Python 3. Sin red ni bases existentes.
+# --concurrent añade cuatro clientes persistentes con diez lecturas cada uno.
 set -euo pipefail
+if (( $# > 1 )) || [[ $# == 1 && $1 != --concurrent ]]; then
+  echo 'Uso: bash scripts/measure-board-postgres.sh [--concurrent]' >&2
+  exit 2
+fi
+mode=${1:-sequential}
 cd "$(dirname "$0")/.."
 for program in initdb pg_ctl psql python3; do command -v "$program" >/dev/null; done
 umask 077
@@ -66,10 +72,9 @@ create table reference_board as
     (now() at time zone 'America/Santiago')::date+time '08:00' as stamp) t;
 SQL
 
-measure() {
-  local version="$1"
-  sql -v version="$version" <<'SQL'
-select id as customer from bench_people where n=1 \gset
+# Cada conexión usa una función temporal idéntica, con cinco lecturas de calentamiento.
+cat >"$work/sample.sql" <<'SQL'
+select id as customer from bench_people where n=:person \gset
 create function pg_temp.sample() returns numeric language plpgsql security invoker as $$
 declare
   start_at timestamptz:=clock_timestamp();
@@ -86,10 +91,67 @@ end $$;
 set role authenticated;
 set request.jwt.claim.sub=:'customer';
 do $$ begin for i in 1..5 loop perform pg_temp.sample(); end loop; end $$;
+SQL
+
+concurrent() {
+  python3 - "$1" "$work/sample.sql" <<'PY'
+from contextlib import ExitStack
+from math import ceil
+from subprocess import PIPE, Popen
+import sys
+from time import perf_counter
+
+# Un cliente por prestador, todos con una reserva y veinte avisos visibles.
+people = (5, 9, 13, 17)
+reads = 10
+with ExitStack() as stack:
+    clients = [stack.enter_context(Popen(
+        ['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-v', f'person={n}', '-f', sys.argv[2], '-f', '-'],
+        stdin=PIPE, stdout=PIPE, text=True)) for n in people]
+    for client in clients:
+        client.stdin.write("set statement_timeout='10s';\nselect pg_backend_pid();\n")
+        client.stdin.flush()
+    pids = {client.stdout.readline().strip() for client in clients}
+    if len(pids) != len(people) or not all(pid.isdigit() for pid in pids):
+        raise SystemExit('No se pudieron preparar cuatro sesiones distintas.')
+
+    # Las cuatro sesiones ya están calientes. Cada psql ejecuta las sentencias
+    # de una en una. Un fallo de SQL no impide contar las lecturas restantes.
+    batch = "\\set ON_ERROR_STOP off\n" + "select pg_temp.sample();\n" * reads + "\\echo FIN\n"
+    start = perf_counter()
+    for client in clients:
+        client.stdin.write(batch)
+        client.stdin.flush()
+    samples = []
+    for client in clients:
+        for line in client.stdout:
+            if line.strip() == 'FIN':
+                break
+            samples.append(float(line))
+        else:
+            raise SystemExit('Se perdió una conexión durante la medición.')
+    wall = perf_counter() - start
+
+errors = reads * len(people) - len(samples)
+samples.sort()
+def percentile(fraction):
+    return f'{samples[ceil(len(samples)*fraction)-1]:.3f} ms' if samples else 'sin datos'
+
+print(f'{sys.argv[1]} · 4 clientes × {reads} lecturas · SQL p50 {percentile(.5)} · p95 {percentile(.95)}'
+      f' · {errors} errores · pared {wall:.3f} s · {len(samples)/wall:.2f} lecturas/s')
+if errors:
+    raise SystemExit(1)
+PY
+}
+
+measure() {
+  local version="$1"
+  sql -v version="$version" -v person=1 -f "$work/sample.sql" -f - <<'SQL'
 with samples as materialized (select pg_temp.sample() ms from generate_series(1,40))
 select :'version'||' · 40 RPC de cliente · p50 '||round(percentile_disc(0.5) within group(order by ms),3)
   ||' ms · p95 '||round(percentile_disc(0.95) within group(order by ms),3)||' ms' from samples;
 SQL
+  if [[ "$mode" == --concurrent ]]; then concurrent "$version"; fi
   # Registrar el plan de la función SQL anidada en otra conexión para que
   # la instrumentación no afecte los percentiles. Solo se muestran agregados.
   sql 2>"$work/plan" <<'SQL'

@@ -1,6 +1,7 @@
 // node scripts/qa-board-ui.mjs --qa [ruta absoluta al paquete playwright-core]
-// Por consola, una etapa por línea. Tras start, habilitar el prestador de prueba.
+// Por consola, una etapa por línea. Tras locked, habilitar el prestador de prueba.
 // info, start, locked, publish, offer, accept, decline, pay, relog, observe, cancel, verify, close, exit
+// Tras verify se puede usar second y repetir desde offer con otra hora del mismo aviso.
 // reload vuelve a leer este archivo tras corregir un selector, sin repetir acciones.
 // La prueba crea dos cuentas y un aviso en QA. No conserva claves ni imágenes.
 import { randomBytes } from 'node:crypto'
@@ -27,6 +28,7 @@ const dialog = page => page.locator('dialog[open]')
 const field = (scope, name) => scope.locator('[name="' + name + '"]')
 const nav = (page, name) => button(page.locator('nav[aria-label="Principal"]'), name).click()
 const post = page => page.getByRole('article', { name: title, exact: true })
+const offered = page => post(page).filter({ has: page.locator('.board-date').filter({ hasText: hour ?? '10:00' }) })
 const accountButton = user => button(user.page, 'Mi cuenta, ' + user.name)
 const closeDialog = async page => {
   await button(dialog(page), 'Cerrar').click()
@@ -197,7 +199,7 @@ async function hours() {
 
 async function offer() {
   const page = await board(client, true)
-  if (!await post(page).count()) {
+  if (!await offered(page).count()) {
     const form = await hours()
     stage = 'oferta'
     await button(form, hour).click()
@@ -208,14 +210,14 @@ async function offer() {
     await submit(page, button(form, 'Enviar oferta de ' + price))
     await form.waitFor({ state: 'hidden' })
   }
-  await post(page).getByText('Por responder', { exact: true }).waitFor()
-  check(!await button(post(page), 'Confirmar y pagar').count(), 'pago_anticipado')
+  await offered(page).getByText('Por responder', { exact: true }).waitFor()
+  check(!await button(offered(page), 'Confirmar y pagar').count(), 'pago_anticipado')
 }
 
 async function accept() {
   const page = await board(provider, true)
   stage = 'aceptacion'
-  const item = post(page)
+  const item = offered(page)
   await item.waitFor()
   check(day && hour && price && await item.locator('.board-date').filter({ hasText: hour }).count() === 1 &&
     await item.locator('dd').first().innerText() === price, 'oferta_incorrecta')
@@ -229,7 +231,7 @@ async function accept() {
 async function decline() {
   const page = await board(client, true)
   stage = 'pago_pendiente'
-  await button(post(page), 'Confirmar y pagar').click()
+  await button(offered(page), 'Confirmar y pagar').click()
   const form = dialog(page)
   await form.locator('.pd-options summary').click()
   await form.locator('label').filter({ hasText: 'Pendiente' }).click()
@@ -242,13 +244,14 @@ async function decline() {
   await closeDialog(page)
   await nav(page, client.agenda)
   await page.getByRole('heading', { name: client.agenda, exact: true }).waitFor()
-  check(!await page.locator('main .bk-row-main').filter({hasText:title}).count(), 'reserva_tras_rechazo')
+  const rows = page.locator('main .bk-row-main').filter({ hasText: title })
+  check(!await rows.filter({ hasText: hour + ' h' }).count(), 'reserva_tras_rechazo')
 }
 
 async function pay() {
   const page = await board(client, true)
   stage = 'pago_simulado'
-  const item = post(page)
+  const item = offered(page)
   await item.waitFor()
   if (await button(item, 'Confirmar y pagar').count()) {
     await button(item, 'Confirmar y pagar').click()
@@ -270,7 +273,7 @@ async function detail(user) {
   const page = await reload(user)
   stage = 'agenda'
   await nav(page, user.agenda)
-  const row = page.locator('main .bk-row-main').filter({ hasText: title })
+  const row = page.locator('main .bk-row-main').filter({ hasText: title }).filter({ hasText: booking })
   await row.waitFor()
   check(await row.locator('time').getAttribute('datetime') === day &&
     (await row.locator('.bk-summary small').innerText()).endsWith(hour + ' h · ' + booking), 'agenda_incorrecta')
@@ -291,7 +294,9 @@ async function notices(user, cancelled) {
   for (const [subject, count] of [['Reserva confirmada', 1], ['Reserva cancelada', Number(cancelled)]]) {
     check(subjects.filter(text => text === subject + ' · ' + booking).length === count, 'avisos_incorrectos')
   }
-  const refunds = inbox.locator('.ni-open .ni-body').filter({ hasText: 'Se simuló el reembolso completo.' })
+  const refunds = inbox.locator('.ni-open').filter({
+    has: page.getByText('Reserva cancelada · ' + booking, { exact: true }),
+  }).locator('.ni-body').filter({ hasText: 'Se simuló el reembolso completo.' })
   check(await refunds.count() === Number(cancelled && user === client), 'reembolso_incorrecto')
   await closeDialog(page)
   await button(page, 'Notificaciones, 0 sin leer').waitFor()
@@ -361,7 +366,16 @@ async function relog() {
   }
 }
 
-const commands = { start, locked, publish, offer, accept, decline, pay, relog, observe, cancel, verify: () => observe(true), close: closePost }
+async function second() {
+  check(booking && hour === '10:00', 'falta_primera_reserva')
+  const view = await detail(client)
+  check(await view.getByText('Cancelada', { exact: true }).isVisible(), 'primera_reserva_vigente')
+  await closeDialog(client.page)
+  hour = '11:00'
+  booking = undefined
+}
+
+const commands = { start, locked, publish, offer, accept, decline, pay, relog, observe, cancel, verify: () => observe(true), second, close: closePost }
 
 // Las páginas y las fichas siguen en este proceso. Incluso si una acción se
 // interrumpe, el siguiente comando verá la misma reserva y las mismas cuentas.
@@ -382,7 +396,8 @@ export async function execute(command, session) {
     console.log('OK', command)
   } catch (error) {
     // Los mensajes de Playwright pueden incluir valores de formulario.
-    console.log('ERROR', command, stage, error instanceof CheckError ? error.message : 'revisar_interfaz')
+    const line = error.stack?.match(/qa-board-ui\.mjs(?:\?revision=\d+)?:(\d+)/)?.[1]
+    console.log('ERROR', command, stage, error instanceof CheckError ? error.message : 'revisar_interfaz', line ?? '')
   } finally {
     Object.assign(session, { browser, day, hour, price, booking })
   }
