@@ -1,33 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 
-// PostgreSQL en memoria. Solo reproducimos la superficie de Supabase que usa el SQL.
-// La tabla cron registra horarios, sin ejecutar tareas en segundo plano.
-const supabase = `
-  create role anon nologin;
-  create role authenticated nologin;
-  create role service_role nologin bypassrls;
-  create schema auth;
-  grant usage on schema auth to authenticated, anon, service_role;
-  create table auth.users (
-    id uuid primary key, aud text, role text, email text, email_confirmed_at timestamptz,
-    created_at timestamptz, updated_at timestamptz, raw_user_meta_data jsonb, raw_app_meta_data jsonb
-  );
-  create table auth.sessions (id uuid primary key, user_id uuid);
-  create function auth.jwt() returns jsonb language sql stable as $$
-    select nullif(current_setting('request.jwt.claims',true),'')::jsonb
-  $$;
-  create function auth.uid() returns uuid language sql stable as $$
-    select coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),auth.jwt()->>'sub')::uuid
-  $$;
-  create schema cron;
-  create table cron.job (
-    jobid serial primary key, jobname text unique, schedule text, command text, active boolean default true
-  );
-  create function cron.schedule(text,text,text) returns bigint language sql as $$
-    insert into cron.job(jobname,schedule,command) values($1,$2,$3) returning jobid::bigint
-  $$;
-`
+const supabase = readFileSync(new URL('./fixtures/supabase.sql', import.meta.url), 'utf8')
 
 // Dos cuentas con tres perfiles y un administrador independiente sin permiso.
 const forecast = `

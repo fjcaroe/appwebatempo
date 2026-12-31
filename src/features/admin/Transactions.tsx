@@ -79,8 +79,12 @@ export function Transactions({ report, state }: { report: ReturnType<typeof week
             <dd>{state.areas.find((a) => a.id === b.areaId)?.name}</dd>
             <dt>Prestador</dt>
             <dd>{state.users.find((u) => u.id === b.providerId)?.name || 'Sin asignar'}</dd>
-            <dt>Tarjeta</dt>
-            <dd>{b.card === 'credit' ? 'Crédito' : 'Débito'} · Simulación</dd>
+            {b.card && (
+              <>
+                <dt>Tarjeta</dt>
+                <dd>{b.card === 'credit' ? 'Crédito' : 'Débito'} · Simulación</dd>
+              </>
+            )}
             {b.status === 'completed' && (
               <>
                 <dt>Comisión de Sengo</dt>

@@ -1,30 +1,27 @@
 # Sengo · Continuidad del desarrollo
 
-**Punto de partida del 31 de diciembre de 2026.** El piloto ya permite ensayar reservas. El próximo objetivo propuesto es verificar que cliente y prestador ven la misma reserva y que una cancelación libera la hora sin generar un pago al prestador. Lee [AGENTS.md](../AGENTS.md) antes de editar. Si cambia la prioridad, actualiza esta página.
+**31 de diciembre de 2026.** Migración 017 aplicada en QA. P01a, P02, P03, P04 y conciliación local de P05 probados con datos ficticios. Para confirmar la entrega completa verifica la revisión de Cloud Run, la función y P01b. Lee [AGENTS.md](../AGENTS.md) antes de editar.
 
 ## Qué retomar
 
-**Primer paso ejecutable · P01a.** Revisa [el contrato del mural](../supabase/tests/board.sql). Ya prueba reintento de pago y cancelación del prestador con reemplazo. Busca si se añadió después la cancelación **del cliente** sobre una reserva del mural pagada en el simulador. Si sigue faltando, escribe la regresión aislada descrita abajo. Se puede empezar en local sin cuentas ni credenciales de QA.
+**Siguiente paso integrado · P01b.** Comprueba el SHA en QA, la [configuración de la función](../SECURITY.md#configuración-de-acceso-en-qa) y el ensayo de abajo con dos titulares independientes. Si el entorno está ocupado, avanza en P06 con mediciones en una base efímera. No enviar correos externos ni generar cobros reales.
 
-| Orden propuesto | Estado al inicio | Resultado para cerrar |
+| Orden propuesto | Estado | Resultado para cerrar |
 | --- | --- | --- |
-| P01a · Cancelación por el cliente | Por cubrir en SQL | Un único reembolso simulado, hora disponible y ninguna liquidación por esa reserva |
+| P01a · Cancelación por el cliente | Verificado en PGlite y PostgreSQL 18.7 | Un solo aviso de reembolso simulado, hora disponible y ninguna liquidación |
 | P01b · Dos cuentas | Pendiente de comprobación integrada | Evidencia de reserva, recarga, cancelación y permisos en dos sesiones de QA |
-| P02 · Catálogo | Flujo existente, concurrencia por verificar | Dos prestadores elegibles intentan aceptar a la vez. Solo uno queda asignado. Al desistir, pasa a reemplazo y queda excluido |
-| P03 · Avisos | Campana y preparación de correo disponibles | Registrar por evento y destinatario el intento, resultado y reintento sin duplicar. Validar con transporte simulado |
-| P04 · Confianza | Identidad y documentos de muestra | Validar mayoría de edad, rechazo motivado, reenvío, contacto restringido y calificación solo del servicio realizado. Acordar verificación real y conservación |
-| P05 · Pagos | Simulador y opción de Checkout Pro de prueba | Ensayar en sandbox el catálogo, conciliación, duplicados, rechazo y aprobación sin cupo. Resolver devoluciones y liquidación antes de dinero real |
+| P02 · Catálogo | Verificado con dos conexiones PostgreSQL 18.7 | Una sola aceptación válida. Renuncia, exclusión y reemplazo sin alterar el importe |
+| P03 · Avisos | [Simulación local](../server/noticeDelivery.mjs) probada | Registrar intentos, respuesta perdida y reintento sin duplicar. Falta programar ejecución y acordar transporte externo |
+| P04 · Confianza | [Contrato SQL](../supabase/tests/trust_flow.sql) con cuatro titulares | Se probaron mayoría de edad, rechazo motivado, reenvío, contacto restringido y calificación única tras completar. Acordar verificación real y conservación |
+| P05 · Pagos | [Conciliación de prueba](../tests/checkout.test.mjs) contra PostgreSQL en memoria | Se cubrieron duplicados, rechazo, respuesta perdida y aprobación sin cupo. Falta sandbox externo, webhook, devoluciones y liquidación |
 | P06 · Capacidad | Proyecciones disponibles | Medir carga, costes y restauración en un entorno aislado. Definir con evidencia cuándo cambiar infraestructura |
 
 Si una tarea depende de una cuenta, despliegue o decisión pendiente, deja constancia de ese límite y avanza en el siguiente caso independiente. Revisa los cambios posteriores antes de dar por vigente la tabla.
 
-## P01a · Prueba de cancelación en local
+## Reproducir P01a y P02 en local
 
-1. Lee [las reglas de plazo](../supabase/tests/rules.sql), [el corte semanal](../supabase/tests/weekly.sql) y las últimas definiciones en [migraciones](../supabase/migrations/). Ejecuta `npm run test:sql` para conocer el punto de partida.
-2. Añade un caso en `supabase/tests/board_cancellation.sql` o amplía el contrato existente con datos independientes. Usa una transacción con reversión, un aviso abierto, un bloque futuro con margen para cancelar, un cliente y el prestador autor. Reserva otra hora si reutilizas el ejemplo de reemplazo. No cierres el aviso antes de comprobar la disponibilidad.
-3. Ofrece, acepta y paga con `boardOffer`, `boardDecide` y `boardBook`. Conserva los identificadores devueltos. Repetir el pago debe devolver la misma reserva. Verifica que un tercero no puede cancelarla.
-4. Cancela como cliente dentro del plazo y vuelve a consultar ambas vistas. Comprueba el estado `cancelled`, la hora nuevamente ofrecida y los permisos de contacto. La [devolución simulada](../supabase/migrations/005_availability.sql) se comunica en un único aviso al cliente para esa reserva. El campo `paid` indica liquidación al prestador y debe seguir en `false`, sin filas en `payout_entries` para esa reserva. Un segundo intento puede rechazarse o devolver el mismo resultado sin duplicar efectos, avisos ni auditoría de éxito.
-5. Si falla, identifica la causa antes de cambiar el producto. Conserva la prueba, corrige la capa responsable y evita editar migraciones aplicadas. Ejecuta `npm run test:sql`, `npm run check` y `npm audit --audit-level=high`. Anota lo que cubre la prueba. P01b requiere evidencia aparte.
+1. Ejecuta `npm run test:sql`. El [contrato de cancelación](../supabase/tests/board_cancellation.sql) usa tres titulares ficticios. Prueba oferta, decisión, pago, reintento y denegación al tercero. Ambas vistas conservan el estado `cancelled`, se ocultan los teléfonos y se vuelve a ofrecer la misma hora. El aviso de devolución simulada es único, incluso después de reintentar. El corte posterior mantiene `paid=false` sin comprobante.
+2. Ejecuta [la prueba de concurrencia](../scripts/test-concurrency.sh) según [la guía local](ci.md#verificación-reproducible). Una conexión espera el bloqueo de la otra sobre la misma reserva del catálogo. Solo la aceptación confirmada genera aviso y auditoría. Tras renunciar, el primer prestador queda excluido y el segundo puede tomar el reemplazo.
 
 ## P01b · Ensayo en el piloto compartido
 
@@ -47,7 +44,7 @@ Como ejemplo aritmético, una oferta de $15.000 con una comisión de 12 % deja $
 | Piloto con cuenta | [pilot.tsx](../src/app/pilot.tsx), [Cloud Run](../deploy/server.mjs), [acceso](../supabase/functions/atempo-access/index.ts), Supabase Auth y PostgreSQL | Agenda compartida, sesiones, RPC y permisos efectivos |
 | [Demo web](https://sengo-qa.stepsapp.cl/demo) | [main.tsx](../src/app/main.tsx) y almacenamiento del navegador | Recorrido de ejemplo y posible telemetría anónima. Su agenda es independiente |
 | Desarrollo | `npm run demo`, [servidor local](../server/index.mjs), SQLite | Catálogo básico y API local. El archivo `dist/Atempo.html` usa datos del navegador. Ambos funcionan sin enviar telemetría de QA |
-| Automatización | [PGlite](../scripts/test-sql.mjs), [componentes](../tests/ui.test.mjs) y dobles de red | Contratos reproducibles. Quedan fuera la concurrencia real, Auth gestionado, cron real y proveedores externos |
+| Automatización | [PGlite](../scripts/test-sql.mjs), [PostgreSQL efímero](../scripts/test-concurrency.sh), [componentes](../tests/ui.test.mjs) y dobles de red | Solo el clúster efímero prueba concurrencia con dos conexiones. Auth gestionado, cron real y proveedores externos requieren validación aparte |
 
 ## Decisiones que condicionan el diseño
 
@@ -59,6 +56,10 @@ Como ejemplo aritmético, una oferta de $15.000 con una comisión de 12 % deja $
 - **Decisiones de producto abiertas.** Acordar plazos sin asignación, reemplazo, cobro y devolución, canales de contacto y notificación, custodia de documentos y condiciones de salida a producción. Para el piloto se puede evaluar una comuna con cinco prestadores y diez solicitudes en treinta días. Es una propuesta de medición.
 
 ## Registro para el siguiente chat
+
+**31-12-2026 · Seguridad y módulos.** La 017 se ensayó con reversión y se aplicó en QA como `20261231182748` sobre 016. La llamada interna de sesión queda revocada a los roles de API. En local pasaron 236 pruebas de Node, 17 migraciones y 19 contratos SQL. El análisis de Git y npm no identificó alertas. P01a y P02 también pasaron en PostgreSQL 18.7 con dos conexiones, Auth y cron simulados.
+
+**Preparación de QA.** Se configuró Secret Manager y una revisión sin tráfico. Al entregar el contenedor, publicar [la función](../SECURITY.md#configuración-de-acceso-en-qa) con su verificador y comprobar altas, sesiones, denegaciones y P01b. Las pruebas P03 se ejecutan explícitamente con `node --test server/noticeDelivery.test.mjs` y conservan el destinatario del aviso original. El transporte de prueba reconoce la misma referencia tras perder el acuse. No se envían correos.
 
 **31-12-2026 · Referencia técnica previa.** [Actions 52827708189](https://github.com/fjcaroe/appwebatempo/actions/runs/52827708189) sobre `df465ef` completó 213 pruebas, 16 migraciones y 16 contratos SQL locales, SonarQube y publicación de QA. La revisión `atempo-qa-qa-3aa877e4` recibió el tráfico en esa ejecución. Consulta [el historial de develop](https://github.com/fjcaroe/appwebatempo/actions?query=branch%3Adevelop) y el SHA actual para saber qué versión está activa. No se acreditó P01b con ese flujo.
 

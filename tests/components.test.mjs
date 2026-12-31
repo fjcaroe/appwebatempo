@@ -17,11 +17,13 @@ const bundle = await build({
       import { Help } from './app/Help'
       import { PilotAccess } from './features/access/PilotAccess'
       import { CatalogEditor } from './features/admin/CatalogEditor'
+      import { Transactions } from './features/admin/Transactions'
+      import { Amounts } from './features/bookings/BookingParts'
       import { Earnings } from './features/bookings/Earnings'
       import NotificationEmail from './features/notifications/NotificationEmail'
       import Documents from './features/providers/Documents'
       import Professional from './features/providers/Professional'
-      const components = { Operations, Help, PilotAccess, CatalogEditor, Earnings, NotificationEmail, Documents, Professional }
+      const components = { Operations, Help, PilotAccess, CatalogEditor, Earnings, NotificationEmail, Documents, Professional, Transactions, Amounts }
       const root = createRoot(document.querySelector('main'))
       window.act = act
       window.render = (name, props) => root.render(
@@ -346,6 +348,23 @@ test('La ficha profesional recorta la foto, valida la cobertura y ajusta el hora
     years: 2, photo: '', serviceIds: ['s'], areaIds: ['a'], days: [1, 3, 4, 5, 6],
     start: '18:00', end: '20:00',
   } }])
+})
+
+test('Una solicitud sin medio de pago visible conserva el monto y no se confunde con débito', async t => {
+  const booking = {
+    id: 'AT-102', status: 'pending', date: '2026-12-25', time: '15:00', createdAt: '2026-12-24T12:00:00Z',
+    serviceId: 's', areaId: 'a', price: 10000, commission: 1200,
+  }
+  const detail = await mount(t, 'Amounts', { b: booking, provider: true, pilot: true })
+  assert.match(detail.field('main').textContent, /Tu ingreso líquido\$8\.800/)
+  assert.doesNotMatch(detail.field('main').textContent, /tarjeta|débito|crédito/i)
+  await detail.render({ provider: false })
+  assert.match(detail.field('main').textContent, /Pago simulado\$10\.000/)
+  const totals = { transactions: 1, gross: 10000, refunds: 0, collected: 10000 }
+  const admin = await mount(t, 'Transactions', { report: { charges: [booking], totals } })
+  assert.doesNotMatch(admin.field('details').textContent, /tarjeta|débito|crédito/i)
+  await admin.render({ report: { charges: [{ ...booking, card: 'debit' }], totals } })
+  assert.match(admin.field('details').textContent, /TarjetaDébito · Simulación/)
 })
 
 test('Operación exporta solo las filas filtradas, escapa fórmulas y omite datos de contacto', async t => {

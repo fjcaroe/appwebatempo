@@ -7,7 +7,10 @@ import { openStore } from './server/store.mjs'
 const run = process.env.SENGO_COVERAGE_DIR
 const build = run ? (await import('./scripts/coverage-client.mjs')).build : bundle
 const outdir = run ?? 'dist'
-await cp('public', outdir, { recursive: true })
+// Los archivos auxiliares de un editor o una copia local no pertenecen al sitio.
+for (const asset of ['index.html', 'mark.svg', 'geist.woff2', 'Geist-LICENSE.txt']) {
+  await cp('public/' + asset, outdir + '/' + asset)
+}
 const config = {
   entryPoints: ['src/app/main.tsx'],
   metafile: true,

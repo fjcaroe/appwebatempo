@@ -16,6 +16,7 @@
     "demo": "npm run build && npm start",
     "test": "npm run architecture && npm run build && node --test",
     "test:sql": "node scripts/test-sql.mjs",
+    "security:git": "node scripts/check-secrets.mjs",
     "check": "npm run architecture && npm run build && node scripts/coverage.mjs"
   },
   "dependencies": {

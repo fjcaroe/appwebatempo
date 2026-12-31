@@ -1,10 +1,10 @@
 import { useId, useRef, useState } from 'react'
 import { Check, ChevronDown, CircleAlert, Clock3, CreditCard, ExternalLink, RotateCcw } from 'lucide-react'
+import type { Card } from '../../domain/types'
 import { money } from '../../shared/ui/ui'
 import { useServices } from '../../shared/services'
 import './payment-demo.css'
 
-type Card = 'credit' | 'debit'
 type Props = {
   amount: number
   disabled: boolean

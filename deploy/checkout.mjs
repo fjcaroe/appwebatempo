@@ -1,6 +1,36 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { createMercadoPago } from './mercadopago.mjs'
 
+const uncertain = () => ({status:503,
+  error:'El pago de prueba figura aprobado, pero aún no confirmamos la reserva. Consulta la misma orden sin volver a pagar.'})
+
+// Una orden acreditada y una reserva guardada son hechos distintos. También
+// en un reintento se contrasta la reserva actual, no la disponibilidad inicial.
+function reconcile(result, state, payload) {
+  const data = result?.data
+  if (result?.status===429 || data?.code==='PT429')
+    return {status:429,error:'Espera un minuto y vuelve a consultar la misma orden de prueba.'}
+  if (result?.status===401 || data?.code==='PT401')
+    return {status:401,error:'Vuelve a ingresar y consulta la misma orden de prueba.'}
+  if (result?.status===403 || data?.code==='PT403')
+    return {status:403,error:'Elige tu perfil de cliente para consultar esta orden.'}
+  if (!result?.ok) return data?.code==='P0001'
+    ? {status:409,error:'El pago de prueba se aprobó, pero no pudimos asignar la hora. Revisa Mis reservas antes de volver a pagar.'}
+    : uncertain()
+  const {id, state:current} = data ?? {}
+  if (typeof id!=='string' || !/^AT-[0-9]{1,18}$/.test(id) || current?.actorId!==state.actorId ||
+      current.accountId!==state.accountId || !Array.isArray(current.bookings)) return uncertain()
+  const rows = current.bookings.filter(b=>b?.id===id)
+  const booking = rows[0]
+  if (rows.length!==1 || booking.clientId!==state.actorId ||
+      !['serviceId','areaId','date','time','price','card'].every(field=>booking[field]===payload[field]))
+    return uncertain()
+  if (booking.status==='cancelled')
+    return {status:409,error:'La reserva de esta orden ya fue cancelada. Revisa Mis reservas.'}
+  if (!['pending','accepted','completed'].includes(booking.status)) return uncertain()
+  return {data:{id,paymentStatus:'approved',...(data.replayed===true ? {replayed:true} : {})}}
+}
+
 // Solo se habilita con un vendedor de pruebas. Un retorno del navegador no acredita el pago.
 export function checkoutPro({ token, payerEmail, origin, request }) {
   if (!token && !payerEmail) return null
@@ -36,12 +66,10 @@ export function checkoutPro({ token, payerEmail, origin, request }) {
     if (['pending','rejected'].includes(payment.status)) return {data:{paymentStatus:payment.status}}
     if (payment.status!=='approved' || !['debit','credit'].includes(payment.card)) throw Error('Pago no verificado.')
     // La operación de reserva vuelve a comprobar precio y disponibilidad en PostgreSQL.
-    const result = await book({type:'book',serviceId,areaId,date,time,price,card:payment.card},requestId)
-    if (result.status===429 || result.data?.code==='PT429')
-      return {status:429,error:'Espera un minuto y vuelve a consultar la misma orden de prueba.'}
-    if (!result.ok || !result.data?.id) return result.data?.code==='P0001'
-      ? {status:409,error:'El pago de prueba se aprobó, pero cambió la disponibilidad. Revisa Mis reservas antes de volver a intentar.'}
-      : {status:503,error:'No se pudo confirmar la reserva. Vuelve a consultar el estado del pago.'}
-    return {data:{...result.data,paymentStatus:'approved'}}
+    const payload = {type:'book',serviceId,areaId,date,time,price,card:payment.card}
+    let result
+    try { result = await book(payload,requestId) }
+    catch { return uncertain() }
+    return reconcile(result,state,payload)
   }
 }

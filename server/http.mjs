@@ -55,9 +55,14 @@ export function secure(req, res) {
   if (host === 'localhost' || host === 'localhost:' + port) local.hostname = 'localhost'
   local.port = String(port)
   const exactHost = host === local.host || (port === 80 && host === local.hostname + ':80')
-  if (req.socket.localAddress !== '127.0.0.1' || !exactHost || req.headersDistinct.host?.length !== 1) {
+  // Esta API de perfiles ficticios solo admite conexiones directas al equipo.
+  const forwarded = Object.keys(req.headers).some(name => name === 'forwarded' ||
+    name.startsWith('x-forwarded-') || name === 'x-real-ip')
+  if (req.socket.localAddress !== '127.0.0.1' || req.socket.remoteAddress !== '127.0.0.1' ||
+      forwarded || !exactHost || req.headersDistinct.host?.length !== 1) {
     throw new RequestError('Origen no autorizado.', 403)
   }
+  if (req.url.length > 2048) throw new RequestError('Ruta demasiado extensa.', 414)
   if (!req.url.startsWith('/') || req.url.startsWith('//') || /[\\\x00-\x1f]/.test(req.url)) {
     throw new RequestError('Ruta no válida.')
   }

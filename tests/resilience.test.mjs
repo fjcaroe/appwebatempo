@@ -57,6 +57,60 @@ test('Una cuota de PostgreSQL deja intacta la sesión y comunica cuándo reinten
   assert.doesNotMatch(await reply.text(),/privado/)
 })
 
+test('Un rechazo definitivo de sesión borra ambas cookies sin renovar ni repetir la operación',async t=>{
+  let calls=0
+  const post=await setup(t,async()=>{
+    calls++
+    return Response.json({code:'PT401',message:'sesión administrativa vencida'},{status:401})
+  })
+  const headers={Cookie:'__Host-atempo-access=expirado; __Host-atempo-refresh=renovacion'}
+  const res=await post('/pilot/action',{type:'read'},headers)
+  assert.equal(res.status,401)
+  assert.equal(calls,1)
+  assert.equal(res.headers.getSetCookie().length,2)
+  assert.ok(res.headers.getSetCookie().every(c=>c.includes('Max-Age=0')))
+  assert.doesNotMatch(await res.text(),/administrativa/)
+})
+
+test('Los errores de negocio conocidos se conservan y los detalles internos se ocultan incluso con P0001',async t=>{
+  const conflict='El plazo de cancelación de esta reserva ya venció.'
+  const lead='Elige un horario futuro con al menos 120 minutos de anticipación.'
+  const messages=[conflict,lead,conflict+' detalle interno',null]
+  const post=await setup(t,async()=>Response.json({
+    code:'P0001',message:messages.shift(),details:'dato privado',hint:'pista',
+  },{status:400}))
+  for(const expected of [conflict,lead,null,null]){
+    const res=await post('/pilot/action',{type:'cancel',id:'AT-101'})
+    assert.equal(res.status,409)
+    const data=await res.json()
+    if(expected) assert.deepEqual(data,{error:expected})
+    else assert.match(data.error,/Actualiza la agenda/)
+    assert.doesNotMatch(JSON.stringify(data),/interno|privado|pista/)
+  }
+})
+
+test('Las credenciales malformadas del proveedor no crean cookies ni se devuelven al navegador',async t=>{
+  const post=await setup(t,async()=>Response.json({access_token:'valor;id=oculto',refresh_token:'reserva',expires_in:3600}))
+  const res=await post('/pilot/login',{email:'cuenta_qa',password:'clave_de_prueba'})
+  assert.equal(res.status,503)
+  assert.equal(res.headers.has('Set-Cookie'),false)
+  assert.doesNotMatch(await res.text(),/oculto|reserva/)
+})
+
+test('El acceso conserva el vencimiento corto del proveedor y la pasarela acota el de larga duración', async t=>{
+  const lifetimes=[300,86400]
+  const post=await setup(t,async()=>Response.json({
+    access_token:'acceso-prueba',refresh_token:'renovacion-prueba',expires_in:lifetimes.shift(),
+  }))
+  for (const expected of [240,3540]) {
+    const res=await post('/pilot/login',{email:'cuenta_qa',password:'clave_de_prueba'})
+    assert.equal(res.status,200)
+    const cookies=res.headers.getSetCookie()
+    assert.ok(cookies.some(c=>c.startsWith('__Host-atempo-access=') && c.includes('Max-Age='+expected+';')))
+    assert.ok(cookies.some(c=>c.startsWith('__Host-atempo-refresh=') && c.includes('Max-Age=604800;')))
+  }
+})
+
 test('La pasarela filtra cuerpos comprimidos, profundos o con exceso de campos antes de llegar al proveedor',async t=>{
   let calls=0
   const post=await setup(t,async()=>{calls++;return Response.json({})})

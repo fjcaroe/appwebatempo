@@ -14,16 +14,20 @@ El [flujo de GitHub Actions](../.github/workflows/quality.yml) publica automáti
 Con Node 24 en la raíz del proyecto ejecutar
 
 ```sh
+npm run security:git
 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
 npm run check
 npm audit --audit-level=high
 ```
+
+La primera comprobación usa Git y Node sin instalar paquetes. Examina las rutas de trabajo sin ignorar, los archivos versionados y los objetos de las referencias locales. En CI se descarga el historial completo. El [detector](../scripts/credentials.mjs) busca formatos conocidos, archivos de configuración y asignaciones de claves. Informa familia y ubicación sin imprimir valores. No cubre ramas eliminadas sin referencias, secretos de formatos desconocidos ni el contenido privado de los servicios. Una alerta exige revisión. Ante una exposición confirmada, rota o revoca primero la credencial y revisa los usos antes de limpiar el historial.
 
 Se comprueban los límites entre capas, TypeScript, builds de demo y piloto, pruebas de dominio, HTTP y componentes, y contratos de PostgreSQL. Si el registro npm falla o devuelve alertas altas o críticas, el flujo se detiene.
 
 - En la segunda compilación de prueba, Istanbul instrumenta el TS y TSX original antes de esbuild. Los contadores de cada proceso y JSDOM se reúnen con la cobertura del servidor de Node. El código instrumentado se genera en un directorio temporal separado de dist.
 - El informe incluye cada archivo fuente y falla si algún TSX ejecutable queda sin probar. Los mínimos globales de TSX son 90 % de líneas, 85 % de funciones y 80 % de ramas. El informe LCOV se guarda siete días. El porcentaje de Sonar se calcula sobre su propio alcance y puede diferir.
 - Para probar únicamente SQL ejecutar `npm run test:sql`. PGlite arranca en memoria, emula las funciones de Auth y el registro de tareas cron. Los contratos de alta y perfil se prueban sobre sus versiones de esquema y los demás al final de las migraciones. Las cuentas son ficticias. El planificador real, la entrega de correos y la configuración de Auth requieren verificación en un ambiente integrado.
+- Para la prueba de aceptación simultánea del catálogo ejecuta `bash scripts/test-concurrency.sh` desde Linux o WSL con `initdb`, `pg_ctl` y `psql` en el PATH, con usuario sin privilegios. El script crea y retira un clúster temporal sin TCP, instala las migraciones y prueba también sesiones y cancelación del mural. Exige que PostgreSQL observe una conexión esperando a la otra. Se usa el [doble de Auth y cron](../scripts/fixtures/supabase.sql) exclusivamente en bases efímeras. No cargues ese archivo en Supabase.
 - Las pruebas de publicación sustituyen Google Cloud y las respuestas de red. Ejercitan el rechazo de imágenes ajenas, la promoción, la recuperación y los cambios concurrentes.
 
 ## SonarQube
@@ -47,7 +51,7 @@ Si se define la URL o la clave, se valida la configuración completa en los push
 2. La cuenta sengo-qa-deploy tiene permiso de escritura en el repositorio de imágenes sengo-qa, uso de la cuenta de ejecución atempo-qa y un rol específico para actualizar el servicio atempo-qa en us-central1, proyecto stepsconsulting. No se guardan claves de Google en GitHub.
 3. El flujo comprueba el SHA actual de develop antes de construir y justo antes de publicar. Construye el contenedor antes de autenticarse, publica la imagen y despliega por digest. Los nombres de las cuentas y del proveedor identifican recursos públicos de configuración.
 4. El script crea una revisión con etiqueta temporal y sin tráfico. Comprueba los recursos del piloto, la separación de la demo y el rechazo de peticiones anónimas. Vuelve a verificar el tráfico antes de promover la revisión, comprueba el dominio público y restaura la revisión anterior si la nueva quedó activa y falló la verificación.
-5. Los despliegues se serializan sin cancelar una promoción en curso. Si se interrumpe una ejecución, revisar tráfico y etiquetas antes de reintentar. Evitar publicaciones locales simultáneas. Los cambios SQL se aplican por separado. No hay destino de producción.
+5. Los despliegues se serializan sin cancelar una promoción en curso. Si se interrumpe una ejecución, revisar tráfico y etiquetas antes de reintentar. Evitar publicaciones locales simultáneas. Los cambios SQL se aplican por separado. No hay destino de producción. Para 017 y la función de acceso sigue el [orden de entrega](../SECURITY.md#configuración-de-acceso-en-qa). Si el registro está abierto, prepara la clave compartida antes de publicar la revisión de Cloud Run. La promoción del contenedor por sí sola no actualiza la base ni la función.
 
 Para mantener el control de los cambios, restringir quién puede escribir en develop y revisar los cambios en workflows, Dockerfile y scripts de publicación. Los permisos directos en IAM se administran fuera de GitHub.
 

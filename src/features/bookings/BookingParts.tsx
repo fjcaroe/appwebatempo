@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { CalendarDays, Clock3, Inbox, Info, MapPin, Star } from 'lucide-react'
-import type { Booking, State, Status } from '../../domain/types'
+import type { Booking, Card, State, Status } from '../../domain/types'
 import { dateLabel, money } from '../../shared/ui/ui'
 import { area, expired, needsReplacement, net } from './bookingSelectors'
 
@@ -11,6 +11,7 @@ const labels: Record<Status, string> = {
   cancelled: 'Cancelada',
 }
 const shortMonth = new Intl.DateTimeFormat('es-CL', { month: 'short', timeZone: 'UTC' })
+const cardNames: Record<Card, string> = { credit: 'crédito', debit: 'débito' }
 
 export function StatusBadge({ b, state }: { b: Booking; state: State }) {
   return (
@@ -100,7 +101,7 @@ export function Amounts({ b, provider, pilot }: { b: Booking; provider: boolean;
       ) : (
         <>
           <div>
-            <span>Tarjeta de {b.card === 'credit' ? 'crédito' : 'débito'} · Simulación</span>
+            <span>{b.card ? 'Tarjeta de ' + cardNames[b.card] + ' · Simulación' : 'Pago simulado'}</span>
             {money(b.price)}
           </div>
           <div>

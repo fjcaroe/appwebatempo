@@ -1,12 +1,26 @@
 // Atempo QA. Solo alias reservados. El correo técnico no representa una casilla.
-const base = Deno.env.get('SUPABASE_URL')!
-const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ||
-  JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { policy } from './policy.ts'
+
+const encoder = new TextEncoder()
+function authorized(req: Request) {
+  const expected = Deno.env.get('ATEMPO_ACCESS_KEY_SHA256') ?? policy.sha256
+  const received = req.headers.get('X-Sengo-Access-Key') ?? ''
+  return (Deno.env.get('ATEMPO_SIGNUP') ?? policy.signup) === 'open' &&
+    /^[a-f0-9]{64}$/.test(expected) && /^[a-f0-9]{64}$/.test(received) &&
+    timingSafeEqual(encoder.encode(createHash('sha256').update(received).digest('hex')), encoder.encode(expected))
+}
 const respond = (status: number, code: string) => Response.json({ code }, {
-  status, headers: { 'Cache-Control': 'no-store' }
+  status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" }
 })
 async function internal(path: string, body: object, method = 'POST') {
-  if (!service || !base) throw Error('config')
+  const base = Deno.env.get('SUPABASE_URL')
+  const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ||
+    JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default
+  if (typeof service !== 'string' || !service || !base || !/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(base)) {
+    throw Error('config')
+  }
   const response = await fetch(base + path, {
     method, redirect: 'error', signal: AbortSignal.timeout(8000),
     headers: {
@@ -22,35 +36,48 @@ function rpc(op: string, handle_in = '', current_hash = '', next_hash = '', acco
   return internal('/rest/v1/rpc/atempo_web', { op, handle_in, current_hash, next_hash, account })
 }
 async function digest(handle: string, code: string) {
-  const bytes = new TextEncoder().encode('atempo-qa:v1:' + handle + ':' + code)
+  const bytes = encoder.encode('atempo-qa:v1:' + handle + ':' + code)
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   return Array.from(hash, b => b.toString(16).padStart(2,'0')).join('')
 }
 const validCode = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{32}$/.test(s)
-const uuid = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9-]{36}$/.test(s)
+const uuid = (s: unknown): s is string => typeof s === 'string' &&
+  /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(s)
 const failed = () => respond(503, 'unavailable')
 
 Deno.serve(async (req: Request) => {
   try {
-    if (req.method !== 'POST' || !req.headers.get('content-type')?.startsWith('application/json')) {
+    if (!authorized(req)) return respond(403, 'denied')
+    if (req.method !== 'POST' || req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json' ||
+        (req.headers.get('content-encoding') ?? 'identity') !== 'identity') {
       return respond(400, 'invalid')
     }
     if (Number(req.headers.get('content-length')) > 4096) return respond(413, 'invalid')
     const reader = req.body?.getReader()
     if (!reader) return respond(400, 'invalid')
-    const decoder = new TextDecoder()
-    let raw = '', length = 0
+    const bytes = new Uint8Array(4096)
+    let length = 0
     while (true) {
       const { value, done } = await reader.read()
       if (done) break
-      length += value.byteLength
-      if (length > 4096) { await reader.cancel(); return respond(413, 'invalid') }
-      raw += decoder.decode(value, {stream:true})
+      if (length + value.length > bytes.length) { await reader.cancel(); return respond(413, 'invalid') }
+      bytes.set(value, length)
+      length += value.length
     }
-    const { mode, handle, password, newCode, recoveryCode } = JSON.parse(raw + decoder.decode())
+    let data
+    try {
+      data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)))
+    } catch { return respond(400, 'invalid') }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return respond(400, 'invalid')
+    const { mode, handle, password, newCode, recoveryCode } = data
+    const fields = ['mode', 'handle', 'password', 'newCode']
+    if (mode === 'recover') fields.push('recoveryCode')
+    if (Object.keys(data).length !== fields.length || !fields.every(field => Object.hasOwn(data, field))) {
+      return respond(400, 'invalid')
+    }
     if (!['signup','recover'].includes(mode) || typeof handle !== 'string' ||
         !/^[a-z][a-z0-9_]{3,23}$/.test(handle) || typeof password !== 'string' ||
-        password.length < 12 || new TextEncoder().encode(password).length > 72 ||
+        Array.from(password).length < 12 || encoder.encode(password).length > 72 ||
         password.includes('\0') || !validCode(newCode) || newCode === recoveryCode ||
         (mode === 'recover' && !validCode(recoveryCode))) return respond(400,'invalid')
     const limit = await rpc(mode)

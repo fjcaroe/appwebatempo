@@ -1,4 +1,4 @@
-export type CaseInputs = { freq:number; price:number; card:number; bank:number }
+type CaseInputs = { freq:number; price:number; card:number; bank:number }
 export type Settings = {
   qaDatabaseMB?:number
   customers:number; cloud:number; support:number; domain:number; marketing:number; other:number

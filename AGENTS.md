@@ -24,6 +24,7 @@ Los perfiles están en [`.codex/agents/`](.codex/agents/). El responsable de la 
 
 ## Reglas que afectan a todas las capas
 
+- **Seguridad web.** Revisa los [18 controles](SECURITY.md#controles-para-cada-cambio) al diseñar y cerrar cada cambio. Prueba acceso y rechazo por sesión, rol o titular según corresponda. Registra la evidencia y la configuración pendiente por entorno. Ante una credencial expuesta, informa servicio y ruta sin copiar el valor.
 - **Catálogo.** Precio fijo. Gana el primer prestador elegible que acepta. **Mural.** El autor del aviso decide sobre la oferta. El pago simulado posterior vuelve a validar la disponibilidad y respeta el importe acordado. Conserva las reglas de reemplazo tras una cancelación.
 - **Tiempo y dinero.** Usa `America/Santiago`, pesos chilenos enteros y los parámetros vigentes para nuevas reservas. Respeta las condiciones guardadas de cada reserva. Un reintento no puede duplicar reserva, cobro, aviso ni liquidación.
 - **Privacidad.** Prueba con datos ficticios. Valida titular, rol y recursos en el servidor y PostgreSQL. Protege contactos, documentos, actividad y simulador privado incluso si se llama a la API directamente. Una sesión anónima no identifica a una persona.
@@ -35,6 +36,7 @@ Los perfiles están en [`.codex/agents/`](.codex/agents/). El responsable de la 
 Usa Node.js 24. En Windows puedes sustituir `npm` por `npm.cmd`. Para una instalación limpia utiliza el comando de [CI](docs/ci.md). Prueba primero el caso afectado y al integrar ejecuta lo siguiente.
 
 ```sh
+npm run security:git
 npm run check
 npm audit --audit-level=high
 git diff --check

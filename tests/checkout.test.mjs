@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
+import { PGlite } from '@electric-sql/pglite'
 import { createPreview } from '../deploy/server.mjs'
 
 const origin = 'https://sengo-qa.stepsapp.cl'
@@ -18,7 +20,7 @@ const checkoutUrl = 'https://www.mercadopago.cl/checkout/v1/redirect?order_id=' 
 const marker = '<meta name="sengo-checkout-pro" content="test">'
 
 // Solo el tráfico del navegador a la pasarela usa HTTP local. Ambos proveedores se simulan.
-async function local(t, enabled = true) {
+async function local(t, enabled = true, rpc) {
   const token = 'APP_USR-' + randomUUID()
   const payerEmail = 'test_user_1234@testuser.com'
   const actorId = randomUUID()
@@ -33,10 +35,12 @@ async function local(t, enabled = true) {
   const request = async (target, options) => {
     const method = target.slice((url + '/rest/v1/rpc/').length)
     sql.push({ method, body:JSON.parse(options.body), auth:options.headers.Authorization })
+    if (rpc) return rpc(sql.at(-1))
     if (method === 'atempo_as' || method === 'atempo_state') return Response.json(state)
     if (method === 'atempo_book_once') {
       if (fixture.conflict) return Response.json({code:'P0001', message:'detalle interno'}, {status:400})
-      return Response.json({id:'AT-100', state})
+      const b = {...sql.at(-1).body.payload,id:'AT-100',clientId:actorId,status:'pending',...fixture.booking}
+      return Response.json({id:b.id, state:{...state,bookings:[b]},other:'detalle interno'})
     }
     throw Error('RPC inesperada')
   }
@@ -86,13 +90,13 @@ async function local(t, enabled = true) {
     assert.ok(!raw.includes(token) && !raw.includes(payerEmail) && !raw.includes(access))
     return {status:res.status, body:JSON.parse(raw)}
   }
-  async function start() {
-    const {status,body} = await post('checkout',intent)
+  async function start(selection=intent) {
+    const {status,body} = await post('checkout',selection)
     assert.equal(status,200)
     assert.equal(body.checkoutUrl,checkoutUrl)
     assert.equal(body.orderId,orderId)
     assert.match(body.proof,/^[\w-]{43}$/)
-    return {...intent,orderId,proof:body.proof}
+    return {...selection,orderId,proof:body.proof}
   }
   const writes = () => sql.filter(c => c.method === 'atempo_book_once')
   return { page, post, start, state, fixture, sql, mp, writes }
@@ -154,8 +158,7 @@ test('Una orden acreditada usa la tarjeta verificada y conserva la misma clave d
   for (let i=0;i<2;i++) {
     const res = await post('payment',input)
     assert.equal(res.status,200)
-    assert.equal(res.body.paymentStatus,'approved')
-    assert.equal(res.body.id,'AT-100')
+    assert.deepEqual(res.body,{id:'AT-100',paymentStatus:'approved'})
   }
   assert.equal(mp.filter(c=>c.method==='POST').length,1)
   assert.equal(writes().length,2)
@@ -170,6 +173,38 @@ test('Una orden acreditada usa la tarjeta verificada y conserva la misma clave d
   assert.equal(conflict.body.id,undefined)
 })
 
+test('Una acreditación sin coincidencia de titular, condiciones o estado de reserva queda sin confirmar', async t => {
+  const {post,start,fixture} = await local(t)
+  const input = await start()
+  fixture.status = 'processed'
+  for (const booking of [{clientId:randomUUID()},{serviceId:'otro'},{areaId:'otra'},{date:'2027-01-01'},
+    {time:'11:00'},{card:'credit'},{price:24000},{status:'desconocido'}]) {
+    fixture.booking=booking
+    const res=await post('payment',input)
+    assert.equal(res.status,503)
+    assert.match(res.body.error,/misma orden/)
+    assert.doesNotMatch(JSON.stringify(res.body),/AT-100|detalle interno|approved/)
+  }
+})
+
+test('Si la reserva pierde autorización o alcanza la cuota tras el pago, no hay reenvíos automáticos', async t => {
+  const blocked=[401,403,429]
+  const {post,start,fixture,writes,mp,state}=await local(t,true,async({method})=>{
+    if (method==='atempo_as') return Response.json(state)
+    const status=blocked.shift()
+    return Response.json({code:'PT'+status,message:'detalle privado'},{status})
+  })
+  const ticket=await start()
+  fixture.status='processed'
+  for (const [i,status] of [401,403,429].entries()) {
+    const res=await post('payment',ticket)
+    assert.equal(res.status,status)
+    assert.doesNotMatch(JSON.stringify(res.body),/detalle privado|approved/)
+    assert.equal(writes().length,i+1)
+  }
+  assert.equal(mp.filter(c=>c.method==='POST').length,1)
+})
+
 test('La reserva simulada de /action mantiene requestId separado del cuerpo de negocio en cada reintento', async t => {
   const {post,mp,writes} = await local(t,false)
   const {requestId,...slot} = intent
@@ -178,4 +213,84 @@ test('La reserva simulada de /action mantiene requestId separado del cuerpo de n
   for(let i=0;i<2;i++) assert.equal((await post('action',{...payload,requestId})).status,200)
   assert.deepEqual(writes().map(w=>w.body),Array(2).fill({request_id:requestId,role_in:'client',payload}))
   assert.equal(mp.length,0)
+})
+
+// Solo se simulan los transportes. La validación de disponibilidad, la
+// reserva idempotente y la auditoría pasan por las funciones SQL del piloto.
+test('Una sola orden de prueba permite conciliar la pérdida de cupo y una respuesta perdida tras confirmar', async t => {
+  const db=new PGlite()
+  t.after(()=>db.close())
+  await db.exec(readFileSync(new URL('../scripts/fixtures/supabase.sql',import.meta.url),'utf8'))
+  const migrations=new URL('../supabase/migrations/',import.meta.url)
+  for (const name of readdirSync(migrations).filter(n=>n.endsWith('.sql')).sort()) {
+    const sql=readFileSync(new URL(name,migrations),'utf8')
+    await db.exec(sql.replace('create extension if not exists pg_cron with schema pg_catalog;', ''))
+  }
+  const other=randomUUID(), provider=randomUUID()
+  await db.query(`insert into auth.users(id,email)
+    select id,id::text||'@example.test' from unnest(array[$1,$2,$3]::uuid[]) u(id)`,[account,other,provider])
+  await db.query(`insert into atempo_private.profiles(id,role,name,phone,birth,verified,qa_switch,professional) values
+      ($1,'client','Cliente de prueba','+56900000001','1990-01-01',true,true,null),
+      ($2,'client','Otro cliente','+56900000002','1990-01-01',true,false,null),
+      ($3,'provider','Prestador','+56900000003','1990-01-01',true,false,
+       '{"areaIds":["area1"],"serviceIds":["s1"],"days":[1,2,3,4,5,6,7],"start":"09:00","end":"12:00"}')`,
+    [account,other,provider])
+  const actorQuery=(actor,sql,params)=>db.transaction(async tx=>{
+    await tx.exec('set local role authenticated')
+    await tx.query("select set_config('request.jwt.claim.sub',$1,true)",[actor])
+    return (await tx.query(sql,params)).rows[0].result
+  })
+  const act=(actor,body)=>actorQuery(actor,'select public.atempo_act($1::jsonb) as result',[JSON.stringify(body)])
+  let loseReply=false
+  async function rpc({method,body}) {
+    if (method==='atempo_as') return Response.json(await actorQuery(account,
+      'select public.atempo_as($1,null) as result',[body.role_in]))
+    assert.equal(method,'atempo_book_once')
+    let result
+    try {
+      result=await actorQuery(account,'select public.atempo_book_once($1,$2,$3::jsonb) as result',
+        [body.request_id,body.role_in,JSON.stringify(body.payload)])
+    } catch (error) {
+      if (error.code!=='P0001') throw error
+      return Response.json({code:error.code,message:error.message},{status:400})
+    }
+    if (loseReply) throw Error('Respuesta cortada después del commit')
+    return Response.json(result)
+  }
+  const {post,start,fixture,mp,writes}=await local(t,true,rpc)
+  const date=(await db.query("select ((now() at time zone 'America/Santiago')::date+8)::text as day")).rows[0].day
+  const slot={serviceId:'s1',areaId:'area1',price:24990,date,time:'10:00'}
+  const ticket=await start({requestId:randomUUID(),...slot})
+  const occupied=await act(other,{type:'book',...slot,card:'credit'})
+  await act(provider,{type:'accept',id:occupied.id})
+  fixture.status='processed'
+  const conflict=await post('payment',ticket)
+  assert.equal(conflict.status,409)
+  assert.match(conflict.body.error,/pago de prueba se aprobó/)
+  const effects=async()=> (await db.query(`select
+    (select count(*)::int from atempo_private.bookings where "clientId"=$1) as bookings,
+    (select count(*)::int from atempo_private.booking_requests where id=$2) as requests,
+    (select count(*)::int from atempo_private.activity_log where account_id=$1 and event_name='book') as actions`,
+    [account,ticket.requestId])).rows[0]
+  assert.deepEqual(await effects(),{bookings:0,requests:0,actions:0})
+
+  await act(other,{type:'cancel',id:occupied.id})
+  loseReply=true
+  const lost=await post('payment',ticket)
+  assert.equal(lost.status,503)
+  assert.match(lost.body.error,/misma orden/)
+  assert.deepEqual(await effects(),{bookings:1,requests:1,actions:1})
+  loseReply=false
+  const saved=await post('payment',ticket)
+  assert.equal(saved.status,200)
+  const id=(await db.query('select booking_id from atempo_private.booking_requests where id=$1',[ticket.requestId])).rows[0].booking_id
+  assert.deepEqual(saved.body,{id,paymentStatus:'approved',replayed:true})
+  await act(account,{type:'cancel',id})
+  const cancelled=await post('payment',ticket)
+  assert.equal(cancelled.status,409)
+  assert.match(cancelled.body.error,/ya fue cancelada/)
+  assert.deepEqual(await effects(),{bookings:1,requests:1,actions:1})
+  assert.equal(mp.filter(c=>c.method==='POST').length,1)
+  assert.equal(writes().length,4)
+  assert.ok(writes().every(c=>c.body.request_id===ticket.requestId))
 })

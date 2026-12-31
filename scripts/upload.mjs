@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { lstatSync, readFileSync, readdirSync } from 'node:fs'
+import { credentialKind } from './credentials.mjs'
 
 const inputs = [
   'Dockerfile', '.dockerignore', 'package.json', 'package-lock.json', 'tsconfig.json', 'build.mjs',
@@ -10,7 +11,6 @@ const inputs = [
 ]
 const allowed = /^src\/(?:app|application|domain|features|infrastructure|shared)\/(?:[\w-]+\/)?[\w-]+\.(?:tsx?|css)$/
 const secretName = /secret|credential|passwords|private[-_]?key/i
-const secretValue = /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|sb_secret_[\w-]{20,}/
 
 export function sourceFiles(dir = 'src') {
   assert.ok(!lstatSync(dir).isSymbolicLink(), 'No se permiten enlaces en ' + dir)
@@ -35,6 +35,6 @@ export function validateUpload(paths) {
   for (const name of paths) {
     assert.ok(lstatSync(name).isFile(), 'Archivo irregular en ' + name)
     if (name.endsWith('.woff2')) continue
-    assert.ok(!secretValue.test(readFileSync(name, 'utf8')), 'Revisa las credenciales en ' + name)
+    assert.ok(!credentialKind(readFileSync(name, 'utf8')), 'Revisa las credenciales en ' + name)
   }
 }

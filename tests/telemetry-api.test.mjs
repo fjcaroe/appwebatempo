@@ -37,7 +37,7 @@ async function local(t, reply, enabled = true) {
     calls.push(call)
     return reply ? reply(call) : Response.json({ok:true})
   }
-  const server = createPreview(enabled ? {url, key, origin, request, signupOpen:true} : undefined)
+  const server = createPreview(enabled ? {url, key, origin, request, signupOpen:true, accessKey:'a'.repeat(64)} : undefined)
     .listen(0,'127.0.0.1')
   await once(server, 'listening')
   t.after(() => new Promise(resolve => server.close(resolve)))

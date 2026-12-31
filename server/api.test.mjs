@@ -34,9 +34,9 @@ function fixture(t, now = () => new Date('2026-12-22T18:30:00Z')) {
   return store
 }
 
-async function listen(t) {
+async function listen(t, now) {
   const store = fixture(t)
-  const server = createApp(store).listen(0, '127.0.0.1')
+  const server = createApp(store, now).listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => new Promise((resolve) => server.close(resolve)))
   const origin = 'http://127.0.0.1:' + server.address().port
@@ -56,6 +56,9 @@ test('registra, valida cumpleaños exacto, exige verificación y evita correos d
     { birth: '2007-02-29' },
     { role: 'admin' },
     { email: 'x' },
+    { email: 'cliente\u0000@example.test' },
+    { name: 'Nombre\r\nficticio' },
+    { phone: '9 0000\n0015' },
     { phone: '12' },
   ]) {
     assert.throws(() => store.act({ ...signup, ...bad }), { status: 400 })
@@ -164,6 +167,7 @@ test('permite evaluar una sola vez tras finalizar y liquida lotes de forma atóm
   assert.equal(state.bookings[0].completedAt, '2026-12-22T18:30:00.000Z')
   assert.throws(() => store.act({ ...review, actorId: 'c2' }), { status: 403 })
   assert.throws(() => store.act({ ...review, rating: 6 }), { status: 400 })
+  assert.throws(() => store.act({ ...review, comment: '<b>Texto</b>' }), { status: 400 })
   assert.equal(store.act(review).state.bookings[0].rating, 5)
   assert.throws(() => store.act(review), { status: 409 })
   const payout = { actorId: 'a1', type: 'payout', ids: [id] }
@@ -224,10 +228,10 @@ test('la API rechaza otro origen, cuerpos grandes y formatos no admitidos', asyn
 })
 
 test('la demo se limita a la interfaz local, con un único Host y el puerto de escucha', () => {
-  function open(host, localPort = 4173, localAddress = '127.0.0.1', hostHeaders = [host]) {
+  function open(host, localPort = 4173, localAddress = '127.0.0.1', hostHeaders = [host], remoteAddress = '127.0.0.1') {
     const req = {
       method: 'GET', url: '/api/state', headers: { host }, headersDistinct: { host: hostHeaders },
-      socket: { localAddress, localPort },
+      socket: { localAddress, localPort, remoteAddress },
     }
     return secure(req, { setHeader() {} })
   }
@@ -238,7 +242,54 @@ test('la demo se limita a la interfaz local, con un único Host y el puerto de e
     assert.throws(() => open(host), { status: 403 })
   }
   assert.throws(() => open('localhost:4173', 4173, '192.0.2.2'), { status: 403 })
+  assert.throws(() => open('localhost:4173', 4173, '127.0.0.1', ['localhost:4173'], '192.0.2.2'), { status: 403 })
   assert.throws(() => open('localhost:4173', 4173, '127.0.0.1', ['localhost:4173', 'localhost:4173']), { status: 403 })
+})
+
+test('la demo rechaza cabeceras de proxy, rutas excesivas y campos ajenos a la acción', async (t) => {
+  const { origin, post, store } = await listen(t)
+  const before = store.state()
+  for (const header of ['Forwarded', 'X-Forwarded-For', 'X-Real-IP']) {
+    assert.equal((await post(request, { [header]: '192.0.2.1' })).status, 403)
+  }
+  assert.equal((await fetch(origin + '/api/state?' + 'q'.repeat(2048))).status, 414)
+  for (const action of [
+    { ...request, commission: 1 },
+    { ...signup, verified: true },
+    { type: 'read', actorId: 'c1', userId: 'p1' },
+    { type: 'fee', actorId: 'a1', fee: 0, extra: {} },
+    { type: 'toString', actorId: 'a1' },
+  ]) assert.equal((await post(action)).status, 400)
+  assert.deepEqual(store.state(), before)
+})
+
+test('la cuota local separa perfiles y lecturas, limita el conjunto y se recupera sin repetir escrituras', async (t) => {
+  let time = 0
+  const { origin, post, store } = await listen(t, () => time)
+  const read = { type: 'read', actorId: 'c1' }
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const response = await post(read)
+    assert.equal(response.status, 200)
+    await response.arrayBuffer()
+  }
+  time = 15_100
+  const denied = await post(request)
+  assert.equal(denied.status, 429)
+  assert.equal(denied.headers.get('retry-after'), '45')
+  assert.equal((await post({ ...read, actorId: 'p1' })).status, 200)
+  const before = store.state()
+  // Cuenta también solicitudes que cambian de perfil o fallan la validación.
+  for (let attempt = 0; attempt < 78; attempt++) {
+    const response = await post({ ...read, actorId: 'otro-' + attempt })
+    assert.equal(response.status, 403)
+    await response.arrayBuffer()
+  }
+  const next = { ...request, actorId: 'c2' }
+  assert.equal((await post(next)).status, 429)
+  assert.deepEqual(await (await fetch(origin + '/api/state')).json(), before)
+  time = 60_000
+  assert.equal((await post(request)).status, 200)
+  assert.equal(store.state().bookings.length, before.bookings.length + 1)
 })
 
 test('solo admite escrituras de origen exacto y aísla la API de otros sitios y puertos', async (t) => {

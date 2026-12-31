@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { capitalize, dateFromKey, dateLabel, Modal, money, shift } from '../../shared/ui/ui'
 import Santiago from '../../shared/ui/Santiago'
-import type { Booking } from '../../domain/types'
+import type { Booking, Card } from '../../domain/types'
 import type { ScreenProps } from '../../shared/ScreenProps'
 import { fitsSchedule, type Schedule } from '../../domain/bookings/practice'
 import { useServices } from '../../shared/services'
@@ -224,7 +224,7 @@ export default function Reserve({ state, actor, run, busy, onProvider, onHelp, v
     !services.some((s) => s.id === checkout.serviceId && s.price === checkout.price) ||
     !areas.some((a) => a.id === checkout.areaId)
   )
-  async function confirm(card: Booking['card']) {
+  async function confirm(card: Card) {
     if (!checkout || checkoutChanged) return
     const res = await run({ ...checkout, card })
     if (res?.id) {

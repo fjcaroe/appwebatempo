@@ -15,6 +15,7 @@ const dependencies = {
 const browserGlobals = new Set([
   'document', 'window', 'navigator', 'sessionStorage', 'localStorage', 'fetch', 'XMLHttpRequest',
 ])
+const unsafeHtml = new Set(['dangerouslySetInnerHTML','innerHTML','outerHTML','insertAdjacentHTML','srcdoc','srcDoc'])
 const files = sourceFiles()
 const modules = new Set(files)
 const errors = new Set()
@@ -54,6 +55,9 @@ function checkFile(file) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
   const core = /^src\/(?:domain|application)\//.test(file)
   function visit(node) {
+    if ((ts.isIdentifier(node) || ts.isStringLiteral(node)) && unsafeHtml.has(node.text)) {
+      errors.add(file + ' debe renderizar texto o nodos sin inyectar HTML con ' + node.text)
+    }
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       if (node.moduleSpecifier) checkDependency(file, node.moduleSpecifier.text, edges)
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {

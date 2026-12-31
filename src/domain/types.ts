@@ -33,6 +33,7 @@ export interface Area {
   active: boolean
 }
 export type Status = 'pending' | 'accepted' | 'completed' | 'cancelled'
+export type Card = 'credit' | 'debit'
 export interface ReviewDocument {
   id: string
   userId: string
@@ -61,7 +62,8 @@ export interface Booking {
   time: string
   price: number
   commission: number
-  card: 'credit' | 'debit'
+  /** Una solicitud pendiente oculta el medio de pago al prestador. */
+  card?: Card
   status: Status
   createdAt: string
   completedAt: string | null
@@ -135,7 +137,7 @@ export type Action =
   | { type: 'boardOffer'; postId: string; date: string; time: string; amount: number }
   | { type: 'boardDecide'; id: string; accept: boolean }
   | { type: 'boardWithdraw'; id: string }
-  | { type: 'boardBook'; id: string; card: Booking['card']; amount: number }
+  | { type: 'boardBook'; id: string; card: Card; amount: number }
   | { type: 'boardPrice'; price: number }
   | {
       type: 'register'
@@ -159,7 +161,7 @@ export type Action =
       time: string
       serviceId: string
       areaId: string
-      card: Booking['card']
+      card: Card
       price: number
     }
   | { type: 'accept' | 'complete' | 'cancel'; id: string }

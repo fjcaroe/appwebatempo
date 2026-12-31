@@ -62,7 +62,7 @@ async function pilot(t, signupOpen = false, actorRole = 'client', legacyOrigin, 
     if (endpoint.pathname === '/auth/v1/logout') return new Response(null, { status: 204 })
     return Response.json({ error: 'Ruta inesperada' }, { status: 404 })
   }
-  const server = createPreview({ url, key, origin, legacyOrigin, request, signupOpen }).listen(0, '127.0.0.1')
+  const server = createPreview({ url, key, origin, legacyOrigin, request, signupOpen, accessKey:'a'.repeat(64) }).listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => new Promise((resolve) => server.close(resolve)))
   const base = 'http://127.0.0.1:' + server.address().port
@@ -158,7 +158,8 @@ test('La transición permite solo los orígenes HTTPS configurados y exige solic
   const canonical=await pilot(t)
   assert.equal((await canonical.post('/pilot/state',{},session,previous)).status,403)
   assert.equal((await canonical.page('/')).statusCode,200)
-  for(const legacyOrigin of [origin,previous+'/',previous.replace('https:','http:'),'https://*.stepsapp.cl']){
+  assert.throws(()=>createPreview({url,key,origin:'https://otro.example.test'}),/Configuración incompleta/)
+  for(const legacyOrigin of [origin,previous+'/',previous.replace('https:','http:'),'https://*.stepsapp.cl','https://otro.example.test']){
     assert.throws(()=>createPreview({url,key,origin,legacyOrigin}),/Configuración incompleta/)
   }
 })
@@ -180,8 +181,15 @@ test('El piloto y la demo son independientes y no publican el servidor ni la bas
   assert.match(portable, /__ATEMPO_SEED__/)
   assertPublic(portable)
   for (const path of ['/api/state', '/deploy/server.mjs', '/.env', '/data/atempo.sqlite',
-    '/server/actions.mjs', '/supabase/migrations/001_atempo.sql', '/package.json', '/main.js.map']) {
-    assert.equal((await get(path)).status, 404, path)
+    '/server/actions.mjs', '/supabase/migrations/001_atempo.sql', '/package.json', '/main.js.map',
+    '/.env.local','/.git/config','/.npmrc','/index.html.bak','/debug.log','/dump.sql.gz','/config.json']) {
+    const res = await get(path)
+    assert.equal(res.status,404,path)
+    assert.equal(await res.text(),'')
+    assert.equal(res.headers.get('x-content-type-options'),'nosniff')
+    assert.match(res.headers.get('strict-transport-security'),/max-age=\d+/)
+    assert.match(res.headers.get('content-security-policy'),/frame-ancestors 'none'/)
+    assert.equal(res.headers.has('access-control-allow-origin'),false)
   }
   assert.equal((await post('/api/action', { type: 'reset' })).status, 404)
   assert.equal(calls.length, 0)
@@ -329,6 +337,36 @@ test('Se rechazan altas con correos externos, claves cortas y códigos incomplet
   }
   assert.equal((await post('/pilot/recover',{...body,recoveryCode:body.newCode})).status,400)
   assert.equal(calls.length,0)
+})
+
+test('La pasarela rechaza campos ajenos al formulario antes de enviarlos a Auth o a la agenda',async t=>{
+  const {calls,post}=await pilot(t,true)
+  const auth={email:'alias_qa',password:credentials.password,newCode:'d'.repeat(32)}
+  const cookie='__Host-atempo-access='+ticket(account.id)
+  const headers={'X-Atempo-Profile':account.id}
+  for (const [path,body] of [
+    ['login',{...credentials,role:'admin'}], ['login',{...credentials,password:'invalida\0'}],
+    ['login',{...credentials,email:'yo@example.test\u0001'}], ['login',{...credentials,email:'yo@-qa.test'}],
+    ['signup',{...auth,accountId:account.id}], ['recover',{...auth,recoveryCode:'e'.repeat(32),verified:true}],
+    ['password',{password:credentials.password,userId:account.id}],
+    ['state',{role:'admin'}], ['logout',{all:true}],
+  ]) {
+    const res=await post('/pilot/'+path,body,cookie,origin,headers)
+    assert.equal(res.status,400,path)
+    assertPublic(await res.text())
+  }
+  assert.equal(calls.length,0)
+})
+
+test('La salida revoca la sesión renovable aunque ya no quede la cookie de acceso',async t=>{
+  const {post,calls}=await pilot(t)
+  const res=await post('/pilot/logout',{},'__Host-atempo-refresh='+refresh)
+  assert.equal(res.status,200)
+  assert.deepEqual(calls.map(c=>c.path),['/auth/v1/token?grant_type=refresh_token','/auth/v1/logout?scope=local'])
+  assert.equal(calls.at(-1).headers.get('authorization'),'Bearer '+ticket(account.id))
+  assert.equal(res.headers.getSetCookie().length,2)
+  assert.ok(res.headers.getSetCookie().every(c=>c.includes('Max-Age=0')))
+  assertPublic(await res.text())
 })
 
 test('Solo la ficha admite una carga mayor y siempre con sesión',async t=>{

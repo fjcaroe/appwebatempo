@@ -3,6 +3,24 @@ import { addDays, clock, validDate } from './calendar.mjs'
 import { RequestError } from './http.mjs'
 import { seed } from './seed.mjs'
 
+// Solo los formularios del simulador SQLite. La sesión del piloto se
+// resuelve por separado y nunca recibe el actorId del selector local.
+const fields = new Map([
+  ['register', ['name', 'role', 'birth', 'email', 'phone']],
+  ['book', ['serviceId', 'areaId', 'date', 'time', 'card', 'price']],
+  ['accept', ['id']],
+  ['cancel', ['id']],
+  ['complete', ['id']],
+  ['rate', ['id', 'rating', 'comment']],
+  ['read', []],
+  ['verify', ['userId']],
+  ['payout', ['ids']],
+  ['fee', ['fee']],
+  ['service', ['id', 'name', 'active', 'price']],
+  ['area', ['id', 'name', 'active']],
+  ['reset', []],
+])
+
 function check(condition, message, status = 400) {
   if (!condition) throw new RequestError(message, status)
 }
@@ -17,10 +35,10 @@ function key(id) {
   return id
 }
 function label(value) {
-  check(typeof value === 'string', 'Falta el nombre.')
+  check(typeof value === 'string' && !/[\x00-\x1f\x7f]/.test(value), 'Revisa el nombre.')
   const name = value.trim().normalize('NFC').replace(/\s+/g, ' ')
   check(
-    name.length >= 2 && name.length <= 80 && /[\p{L}\p{N}]/u.test(name) && !/[<>\x00-\x1f]/.test(name),
+    name.length >= 2 && name.length <= 80 && /[\p{L}\p{N}]/u.test(name) && !/[<>]/.test(name),
     'Ingresa un nombre válido de 2 a 80 caracteres.',
   )
   return name
@@ -38,12 +56,14 @@ function register(db, action, today, stamp) {
   check(/\p{L}/u.test(name), 'Escribe tu nombre.')
   check(validDate(birth) && birth < today && birth >= '1900-01-01', 'Revisa tu fecha de nacimiento.')
   if (role === 'provider') check(adult(birth, today), 'Debes tener al menos 18 años para ser prestador.')
-  const email = typeof action.email === 'string' ? action.email.trim().toLowerCase() : ''
+  check(typeof action.email === 'string' && !/[\x00-\x1f\x7f]/.test(action.email), 'Revisa tu correo electrónico.')
+  const email = action.email.trim().toLowerCase()
   check(
     email.length <= 254 && /^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/.test(email),
     'Revisa tu correo electrónico.',
   )
-  const number = typeof action.phone === 'string' ? action.phone.replace(/[\s()-]/g, '') : ''
+  check(typeof action.phone === 'string' && action.phone.length <= 20, 'Revisa tu teléfono.')
+  const number = action.phone.replace(/[ ()-]/g, '')
   const match = /^(?:\+?56)?([2-9]\d{8})$/.exec(number)
   check(match, 'Ingresa un teléfono chileno de 9 dígitos.')
   conflict(
@@ -196,6 +216,7 @@ function updateBooking(db, actor, action, today, now, stamp) {
       typeof action.comment === 'string' && action.comment.length <= 500,
       'El comentario admite hasta 500 caracteres.',
     )
+    check(!/[<>\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(action.comment), 'Revisa los caracteres del comentario.')
     db.prepare('UPDATE bookings SET rating = ?, comment = ? WHERE id = ?').run(
       action.rating,
       action.comment.trim(),
@@ -241,6 +262,9 @@ function catalog(db, action) {
 }
 
 export function perform(db, action, instant) {
+  const allowed = fields.get(action.type)
+  check(allowed && Object.keys(action).every(name => name === 'type' || name === 'actorId' || allowed.includes(name)),
+    'Acción o campos no admitidos.')
   const { today, now } = clock(instant)
   const stamp = instant.toISOString()
   const actor = db.prepare('SELECT * FROM users WHERE id = ?').get(key(action.actorId))

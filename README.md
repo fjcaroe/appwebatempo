@@ -1,6 +1,6 @@
 # Sengo · piloto web
 
-Para retomar el desarrollo, lee [AGENTS.md](AGENTS.md) y [el estado del trabajo](docs/continuidad.md). Los [perfiles de trabajo](.codex/agents/) incluyen procedimientos para producto, interfaz, datos, API, pruebas y entrega.
+Para retomar el desarrollo, lee [AGENTS.md](AGENTS.md) y [el estado del trabajo](docs/continuidad.md). Los [perfiles de trabajo](.codex/agents/) incluyen procedimientos para producto, interfaz, datos, API, pruebas y entrega. Antes de modificar accesos, datos o publicación consulta los [18 controles de seguridad](SECURITY.md#controles-para-cada-cambio).
 
 Agenda web para solicitar un servicio de precio fijo y asignarlo al primer prestador verificado que acepte. Incluye vistas de cliente, prestador y administración para presentar el flujo completo en una reunión.
 
@@ -37,9 +37,9 @@ Las versiones son independientes. El archivo portátil se genera con datos sint�
 
 ## Piloto con cuenta en Cloud Run
 
-1. Ejecuta una vez las migraciones de [supabase/migrations](supabase/migrations) en orden numérico como propietario. En una base existente, aplica únicamente las pendientes. Instala 004 y 005 juntas antes de probar el nuevo panel. Después de 005 ejecuta [documents.sql](supabase/tests/documents.sql) y [availability.sql](supabase/tests/availability.sql) en QA. Ambas pruebas revierten sus datos de muestra. Las pruebas pilot.sql y professional.sql documentan el contrato previo de 001 y 002, respectivamente.
-2. Configura el servicio con `ATEMPO_ORIGIN` (la URL HTTPS canónica sin barra final), `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY`. Utiliza solo la clave publicable. Sin las tres variables el servidor solo ofrece la demo si todas están ausentes. Una configuración parcial impide el arranque.
-3. Despliega [atempo-access](supabase/functions/atempo-access/index.ts) en el mismo proyecto Supabase. La función usa los permisos de servidor que proporciona el entorno de Supabase. No copies esos secretos a Cloud Run. Habilita la interfaz de registro y recuperación con `ATEMPO_SIGNUP=open` en QA. Limita también la función de Supabase si necesitas cerrar las altas. El ajuste de la interfaz por sí solo no la despublica.
+1. Ejecuta las [migraciones](supabase/migrations) por nombre de archivo como propietario. En una base existente aplica únicamente las pendientes. La [017](supabase/migrations/20261231182748_sengo_qa_017_acceso_y_formularios.sql) requiere una sesión válida de Auth y limita el acceso a la agenda a siete días desde el ingreso. Ejecuta `npm run test:sql` para los contratos históricos descritos más abajo. Las pruebas que simulan solo `request.jwt.claim.sub` dependen del entorno local desde 017.
+2. Configura `ATEMPO_ORIGIN=https://sengo-qa.stepsapp.cl`, `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY`. Cloud Run usa la clave publicable de Supabase. Una configuración parcial impide el arranque. Si se omite toda la configuración del piloto se sirve solo la demo.
+3. Para registro y recuperación prepara `ATEMPO_ACCESS_KEY` y `ATEMPO_SIGNUP=open` en Cloud Run. Configura [atempo-access](supabase/functions/atempo-access/index.ts) con el verificador SHA-256 de la clave. Sigue el [orden de configuración y entrega](SECURITY.md#configuración-de-acceso-en-qa) antes de publicar. La clave de servicio de Supabase se usa exclusivamente dentro de la función.
 4. Inicia sesión en el dominio del piloto. Completa el perfil de cliente o prestador. Para comparar las dos cuentas usa dos perfiles de navegador distintos. Las pestañas normales comparten sesión. Los cambios se consultan al volver a la ventana y cada 15 segundos mientras está visible.
 5. Para habilitar la primera cuenta de administración, confirma personalmente quién la controla. Crea un cliente exclusivo sin reservas y copia su UUID desde Authentication. Ejecuta la siguiente consulta en SQL Editor después de sustituir el marcador. Verifica que haya devuelto exactamente una fila y vuelve a entrar.
 
@@ -111,7 +111,7 @@ Después de 007 aplica, una sola vez y en este orden, [008](supabase/migrations/
 
 ### Mural, plazos y liquidaciones
 
-Tras 010, aplica en orden [011](supabase/migrations/011_board.sql), [012](supabase/migrations/012_weekly.sql) y [013](supabase/migrations/013_rules.sql) como propietario de la base de QA. La 012 registra una tarea con pg_cron. Ejecuta las pruebas de [mural](supabase/tests/board.sql), [liquidación](supabase/tests/weekly.sql) y [plazos](supabase/tests/rules.sql) en QA. Cada una revierte sus cambios, salvo el avance normal de las secuencias. Con una base anterior, la interfaz oculta las opciones que aún no devuelve el servidor.
+Tras 010, aplica en orden [011](supabase/migrations/011_board.sql), [012](supabase/migrations/012_weekly.sql) y [013](supabase/migrations/013_rules.sql) como propietario de la base de QA. La 012 registra una tarea con pg_cron. Ejecuta las pruebas de [mural](supabase/tests/board.sql), [liquidación](supabase/tests/weekly.sql) y [plazos](supabase/tests/rules.sql) en el ejecutor local. Cada una revierte sus cambios, salvo el avance normal de las secuencias. Con una base anterior, la interfaz oculta las opciones que aún no devuelve el servidor.
 
 1. En **Administración → Configuración** ajusta la comisión, la tarifa mínima del mural, la anticipación mínima, los dos avisos de cancelación y el horario del corte. **Simular lanzamiento** permite variar el costo de desarrollo, la fecha y los supuestos del negocio. Las cifras son ficticias. Guardar un escenario lo conserva solo en ese navegador para la cuenta administradora.
 2. En **Prestador → Mural**, con identidad aprobada y ficha con horario, publica un servicio fuera del catálogo. Para una prueba rápida en la demo, elige **Paseo de perros** en Providencia y cambia al prestador Martín Silva para responder.
@@ -127,7 +127,7 @@ En el piloto con cuenta los parámetros operativos son compartidos. En **/demo**
 
 #### Seis avisos de ejemplo
 
-Antes de ejecutar la carga de ejemplos o las pruebas SQL de acceso al simulador, define en la misma sesión PostgreSQL `SET atempo.test_handle_a = 'alias_de_prueba_a'` y `SET atempo.test_handle_b = 'alias_de_prueba_b'` con dos alias verificados en QA. Los scripts abortan si falta alguno.
+Antes de ejecutar la carga de ejemplos o las pruebas SQL de acceso al simulador, define en la misma sesión PostgreSQL `SET atempo.test_handle_a = 'alias_de_prueba_a'` y `SET atempo.test_handle_b = 'alias_de_prueba_b'` con dos alias verificados en QA. Los scripts abortan si falta alguno. Ejecuta las pruebas que insertan sesiones sintéticas en una copia desechable.
 
 El piloto con cuenta guarda los avisos y las ofertas en Supabase. El [script exclusivo de QA](supabase/seed_qa_board.sql) carga seis avisos de ejemplo con dos prestadores de prueba ya habilitados. Respeta los cupos y comprueba que el perfil de cliente de la segunda cuenta vea horas libres. Repetir la carga conserva los avisos cerrados y las ofertas existentes. Los datos ficticios se identifican en la descripción.
 

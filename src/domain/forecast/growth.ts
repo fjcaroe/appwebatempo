@@ -1,4 +1,4 @@
-export type GrowthInputs = {
+type GrowthInputs = {
   initial: number
   newClients: number
   growthPct: number
