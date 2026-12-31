@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { Action, State } from '../../domain/types'
 import { useServices } from '../../shared/services'
 import { PilotOverload } from '../../application/errors'
@@ -25,18 +25,24 @@ export function useCheckoutPro(state: State, confirmed: (id: string) => Promise<
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
+  // Al salir de Reservar, otra visita puede iniciar una orden en la misma
+  // pestaña. La respuesta anterior no debe redirigir ni borrar su seguimiento.
+  useLayoutEffect(() => () => { lock.current = false }, [])
+
   async function process(order: Ticket | Order, phase: 'payment' | 'checkout') {
     if (!enabled || !owner || lock.current) return
     lock.current = true
     setBusy(true)
     setMessage('')
     try {
+      const body = JSON.stringify(order)
       const res = await pilotFetch('/pilot/' + phase, {
         method: 'POST', headers: { 'Content-Type':'application/json', 'X-Atempo-Profile':owner,
           ...(state.accountId ? { 'X-Atempo-Role':'client' } : {}) },
-        body: JSON.stringify(order), redirect:'error', signal: AbortSignal.timeout(35000),
+        body, redirect:'error', signal: AbortSignal.timeout(35000),
       })
       const data = await res.json()
+      if (!lock.current) return
       if (!res.ok) {
         setMessage(data.error || 'Revisa tu sesión y vuelve a intentarlo.')
         return
@@ -58,11 +64,16 @@ export function useCheckoutPro(state: State, confirmed: (id: string) => Promise<
       if (data.paymentStatus === 'approved' && data.id) await confirmed(data.id)
       else if (data.paymentStatus === 'rejected') setMessage('Pago de prueba rechazado. No se creó una reserva.')
       else throw Error()
-      checkoutStorage.removeItem(key)
+      // La confirmación puede navegar a otra pantalla. Limpia solo el mismo
+      // comprobante que esta pestaña guardó y envió, incluso tras navegar.
+      if (checkoutStorage.getItem(key) === body) checkoutStorage.removeItem(key)
       setTicket(null)
     } catch (err) {
-      setMessage(err instanceof PilotOverload ? err.message :
-        'No pudimos comprobar la operación. Revisa tu conexión y permite el almacenamiento de esta pestaña.')
+      const reason = err instanceof PilotOverload ? err.message :
+        'No pudimos comprobar la operación. Revisa tu conexión y permite el almacenamiento de esta pestaña.'
+      setMessage(phase === 'payment'
+        ? reason + ' Usa «Verificar pago» para consultar la misma orden sin volver a pagar.'
+        : reason)
     } finally {
       setBusy(false)
       lock.current = false
@@ -74,7 +85,7 @@ export function useCheckoutPro(state: State, confirmed: (id: string) => Promise<
       requestId && !ticket ? process({requestId,date,time,serviceId,areaId,price},'checkout') : undefined,
     check: () => ticket && process(ticket,'payment'),
     discard: () => {
-      if (busy) return
+      if (lock.current) return
       checkoutStorage.removeItem(key)
       setTicket(null)
       setMessage('Descartaste el seguimiento de la prueba en esta pestaña. Revisa Mis reservas antes de repetirla.')

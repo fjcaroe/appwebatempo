@@ -10,13 +10,15 @@ const people = { client: [], provider: [], admin: [] }
 const read = url => readFileSync(url, 'utf8')
 const requireResult = (ok, message) => { if (!ok) throw new Error(message) }
 
-async function prepare(db) {
+async function prepare(db, compare) {
   await db.exec(read(new URL('./fixtures/supabase.sql', import.meta.url)))
   const folder = new URL('../supabase/migrations/', import.meta.url)
   for (const file of readdirSync(folder).filter(name => name.endsWith('.sql')).sort()) {
     const sql = read(new URL(file, folder))
+    if (compare && file.includes('_018_')) return sql
     await db.exec(sql.replace('create extension if not exists pg_cron with schema pg_catalog;', ''))
   }
+  requireResult(!compare, 'Falta la migración 018.')
 }
 
 // Cada prestador tiene un aviso de mural y cuatro clientes con 1, 2, 3 y 4
@@ -46,9 +48,9 @@ async function populate(db, total) {
         '{"title":"Prueba","bio":"Perfil ficticio de capacidad.","years":1,"photo":"","areaIds":["area1"],
           "serviceIds":["s1"],"days":[1,2,3,4,5,6,7],"start":"09:00","end":"11:00"}'::jsonb end
     from jsonb_to_recordset($1) as u(id uuid,role text,n int)`, [users])
-  await db.query(`insert into atempo_private.board_posts(provider_id,area_id,title,description)
-    select id,'area1','Aviso de prueba','Servicio ficticio para mediciones.'
-    from jsonb_to_recordset($1) as u(id uuid,role text) where role='provider'`, [users])
+  await db.query(`insert into atempo_private.board_posts(provider_id,area_id,title,description,created_at)
+    select id,'area1','Aviso de prueba','Servicio ficticio para mediciones.',now()-n*interval '1 second'
+    from jsonb_to_recordset($1) as u(id uuid,role text,n int) where role='provider'`, [users])
   await db.query(`with added as (
       insert into atempo_private.bookings("clientId","providerId","serviceId","areaId","date","time",
         price,commission,card,status)
@@ -174,17 +176,40 @@ async function checkViews(db) {
   return views
 }
 
+// Con --compare se conservan los mismos titulares, publicaciones, horas y
+// reservas. Se cambia solo la versión de la función en esta base efímera.
+async function compareBoard(db, migration) {
+  const results = []
+  const stamp = await db.query("select (now() at time zone 'America/Santiago')::date::text as day")
+  async function fixedBoard() {
+    const { rows } = await db.query(`select atempo_private.board_state(p,$1::timestamp) as board
+      from atempo_private.profiles p where id=any($2::uuid[]) order by id`,
+    [stamp.rows[0].day+' 08:00:00', roles.flatMap(role => people[role].slice(0,4).map(p => p.id))])
+    return rows
+  }
+  const reference = await fixedBoard()
+  for (const role of roles) results.push({ version:'017', ...await measure(db, role) })
+  await db.exec(migration)
+  requireResult(isDeepStrictEqual(reference, await fixedBoard()), 'Cambió la proyección del mural entre versiones')
+  for (const role of roles) results.push({ version:'018', ...await measure(db, role) })
+  console.table(results)
+  console.log('Comparación 017 y 018 sobre 200 reservas. Mismo mural para las cuentas de referencia.')
+}
+
 async function run() {
   const db = new PGlite()
   let backup, before
   try {
-    await prepare(db)
-    for (const count of [5, 20]) {
+    const migration = await prepare(db, process.argv.includes('--compare'))
+    for (const count of migration ? [20] : [5, 20]) {
       await populate(db, count)
       console.log(`PGlite · ${count} prestadores · ${count * 4} clientes · 1 administrador · ${count * 10} reservas`)
-      const results = []
-      for (const role of roles) results.push(await measure(db, role))
-      console.table(results)
+      if (migration) await compareBoard(db, migration)
+      else {
+        const results = []
+        for (const role of roles) results.push(await measure(db, role))
+        console.table(results)
+      }
     }
     if (process.argv.includes('--diagnose')) await diagnose(db)
     before = await checkViews(db)

@@ -5,11 +5,11 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
-import { createNoticeSimulation } from './noticeDelivery.mjs'
+import { createNoticeBatch, createNoticeSimulation } from './noticeDelivery.mjs'
 
 // Usa los avisos reales de las RPC sobre datos ficticios. Los únicos destinos
 // son las copias de prueba que generó el trigger de contacto de 008.
-async function inboxes(t) {
+async function inboxes(t, withPayout = false) {
   const pg = new PGlite()
   t.after(() => pg.close())
   const sql = url => readFileSync(url, 'utf8')
@@ -42,9 +42,47 @@ async function inboxes(t) {
   await act(provider, { type: 'accept', id })
   await act(client, { type: 'notificationEmail', contactEmail: 'nuevo@example.test' })
   const customer = await act(client, { type: 'cancel', id })
+  if (withPayout) {
+    await pg.exec('reset role')
+    const paid = await pg.query(`insert into atempo_private.bookings
+      ("clientId","providerId","serviceId","areaId","date","time",price,commission,card,status,"completedAt")
+      values($1,$2,'s1','area1',(now() at time zone 'America/Santiago')::date+8,'10:00',15000,1800,'debit',
+        'completed',now()+interval '8 days') returning id`, [client, provider])
+    const run = await pg.query("select atempo_private.settle_weekly(now()+interval '30 days',$1) as n",[provider])
+    assert.equal(run.rows[0].n, 1)
+    assert.equal((await pg.query('select net from atempo_private.payout_entries where booking_id=$1',
+      [paid.rows[0].id])).rows[0].net, 13200)
+    await pg.exec('set role authenticated')
+  }
   const worker = await act(provider, { type: 'read' })
   return { customer, worker }
 }
+
+test('El lote respeta el destino de la devolución y conserva la liquidación semanal solo en la campana', async t => {
+  const {customer, worker} = await inboxes(t, true)
+  const receipt = worker.notices.find(n => n.subject.startsWith('Liquidación simulada'))
+  assert.match(receipt.body, /13\.200/)
+  assert.equal(receipt.mailTo, null)
+  assert.equal(worker.contactEmail, 'prestador@example.test')
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  const delivered = []
+  const batch = createNoticeBatch(db, ({message}) => { delivered.push(message); return 'accepted' })
+  const first = await batch(customer)
+  const second = await batch(worker)
+  assert.equal(first.counts.simulated, 2)
+  assert.equal(second.counts.simulated, 1)
+  assert.equal(second.counts.internal, 1)
+  assert.equal((await batch(customer)).attempted, 0)
+  assert.equal((await batch(worker)).attempted, 0)
+  assert.equal(delivered.length, 3)
+  const decoded = delivered.map(m => Buffer.from(m.split('\r\n\r\n')[1], 'base64').toString())
+  const refund = decoded.findIndex(body => body.includes('reembolso completo'))
+  assert.match(delivered[refund], /^To: nuevo@example\.test$/m)
+  assert.equal(decoded.filter(body => body.includes('reembolso completo')).length, 1)
+  assert.doesNotMatch(decoded.join(' '), /13\.200|Líquido/)
+  assert.doesNotMatch(JSON.stringify([first,second]), /@|AT-|reembolso|liquidación|cliente|prestador/i)
+})
 
 test('La confirmación y cancelación del piloto se simulan una vez por evento y titular tras reiniciar', async t => {
   const { customer, worker } = await inboxes(t)

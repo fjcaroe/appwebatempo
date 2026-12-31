@@ -1,20 +1,20 @@
 # Sengo · Continuidad del desarrollo
 
-**31 de diciembre de 2026.** Entrega de seguridad y P01b comprobados en QA sobre `967ffaa`. Lee [AGENTS.md](../AGENTS.md) y el [registro del ensayo](#registro-para-el-siguiente-chat) antes de editar.
+**31 de diciembre de 2026.** La migración 018 está aplicada en QA. Hay una prueba de dos cuentas que opera desde la interfaz. Lee [AGENTS.md](../AGENTS.md) y el [registro del ensayo](#registro-para-el-siguiente-chat) antes de editar.
 
 ## Qué retomar
 
-**Siguiente paso · rendimiento del mural.** Reproduce `node scripts/measure-capacity.mjs --diagnose`. Perfila `board_state` y `board_slots` en PostgreSQL aislado con 20 publicaciones. Conserva la visibilidad de las ofertas propias, la hora de la oferta en curso, las restricciones de reemplazo y los plazos de cancelación. Compara resultados por titular y p95 antes de proponer una migración. Mantén los pagos y avisos simulados.
+**Siguiente paso · ensayo de interfaz.** Tras verificar el SHA y la revisión en QA, sigue [el ensayo de dos cuentas en Chrome](ci.md#dos-cuentas-en-chrome) y registra el resultado. Mantén pagos y avisos simulados. No repitas el ensayo si ya consta que se completó sobre la misma revisión.
 
 | Orden propuesto | Estado | Resultado para cerrar |
 | --- | --- | --- |
 | P01a · Cancelación por el cliente | Verificado en PGlite y PostgreSQL 18.7 | Un solo aviso de reembolso simulado, hora disponible y ninguna liquidación |
 | P01b · Dos cuentas | Verificado en QA con Chrome y la API del piloto | Dos reservas persistentes, dos cancelaciones desde Mis reservas, una devolución simulada por reserva y horarios liberados |
 | P02 · Catálogo | Verificado con dos conexiones PostgreSQL 18.7 | Una sola aceptación válida. Renuncia, exclusión y reemplazo sin alterar el importe |
-| P03 · Avisos | [Simulación local](../server/noticeDelivery.mjs) probada | Registrar intentos, respuesta perdida y reintento sin duplicar. Falta programar ejecución y acordar transporte externo |
+| P03 · Avisos | [Lotes simulados](../scripts/simulate-notices.mjs) con reintentos prioritarios y límite por pasada | Pasaron errores transitorios, dos consumidores y deduplicación. Definir entrega externa y ejecución programada antes de conectar un proveedor |
 | P04 · Confianza | [Contrato SQL](../supabase/tests/trust_flow.sql) con cuatro titulares | Se probaron mayoría de edad, rechazo motivado, reenvío, contacto restringido y calificación única tras completar. Acordar verificación real y conservación |
-| P05 · Pagos | [Conciliación de prueba](../tests/checkout.test.mjs) contra PostgreSQL en memoria | Se cubrieron duplicados, rechazo, respuesta perdida y aprobación sin cupo. Falta sandbox externo, webhook, devoluciones y liquidación |
-| P06 · Capacidad | [Medición y restauración local](../scripts/measure-capacity.mjs) con 50 y 200 reservas | Perfilar los horarios en PostgreSQL aislado. Faltan concurrencia a escala, costos y recuperación gestionada |
+| P05 · Pagos | [Recuperación de orden](../tests/checkout-recovery.test.mjs) con respuestas simuladas y pruebas de conciliación en PostgreSQL local | Se conserva la orden tras 409, 429 y 503 y se protege una orden posterior al navegar. Falta sandbox externo, webhook, devoluciones y liquidación |
+| P06 · Capacidad | [Comparación 017 y 018](../scripts/measure-board-postgres.sh) y restauración local | Lectura del mural optimizada. Medir concurrencia a escala, costos y recuperación gestionada en un entorno aislado |
 
 Si una tarea depende de una cuenta, despliegue o decisión pendiente, deja constancia de ese límite y avanza en el siguiente caso independiente. Revisa los cambios posteriores antes de dar por vigente la tabla.
 
@@ -56,6 +56,15 @@ Como ejemplo aritmético, una oferta de $15.000 con una comisión de 12 % deja $
 - **Decisiones de producto abiertas.** Acordar plazos sin asignación, reemplazo, cobro y devolución, canales de contacto y notificación, custodia de documentos y condiciones de salida a producción. Para el piloto se puede evaluar una comuna con cinco prestadores y diez solicitudes en treinta días. Es una propuesta de medición.
 
 ## Registro para el siguiente chat
+
+**31-12-2026 · Mural 018.** La [migración](../supabase/migrations/20261231191444_sengo_qa_018_horarios_mural.sql) agrupa el calendario del cliente y la ocupación de los prestadores. El listado mantiene las 60 horas y la prioridad de la oferta vigente. La función puntual de pago y reemplazo sigue intacta. Una copia temporal de la función en QA produjo el mismo JSON que 017 para los 18 perfiles existentes. El nuevo [contrato SQL](../supabase/tests/board_hours.sql) cubre comuna, edad, disponibilidad compartida, bloqueos, anticipación, oferta lejana y liberación.
+
+| Lectura de agenda del cliente | p50 antes | p50 después | p95 antes | p95 después |
+| --- | ---: | ---: | ---: | ---: |
+| PostgreSQL 18.7 aislado | 266,11 ms | 32,72 ms | 360,03 ms | 40,52 ms |
+| PGlite en memoria | 392,30 ms | 39,50 ms | 579,09 ms | 52,50 ms |
+
+En cada motor se midieron 40 lecturas secuenciales por versión con los mismos datos, 20 avisos, 200 reservas y 101 perfiles. El ensayo nativo comparó el JSON de todos los titulares a las 08:00 de Santiago. En PGlite el p95 de prestador pasó de 5,22 a 4,94 ms y el de administración de 11,97 a 13,15 ms. La variación de una corrida no acredita un cambio sostenido. [Reproducción](ci.md#mural-y-avisos). Son mediciones locales, sin latencia de Internet.
 
 **31-12-2026 · Entrega en QA.** [Actions 53017934809](https://github.com/fjcaroe/appwebatempo/actions/runs/53017934809) publicó `967ffaa` en `atempo-qa-qa-48c005d0` con el 100 % del tráfico. Se corrigió S4036 del detector de Git tras el primer intento de CI. SonarQube informó cobertura de 87,2 %, cero errores, bloqueantes y vulnerabilidades. Se comprobó la función `atempo-access` v2 con verificación de plataforma y credencial interna. Rechazó la petición sin credencial con 403. Se verificaron CSP, HSTS, origen no permitido (403), estado y actividad sin sesión (401). Cloud Logging registró la cuota de dirección única en modalidad `direct-run`. No se realizó una prueba de saturación.
 
