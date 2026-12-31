@@ -1,20 +1,20 @@
 # Sengo · Continuidad del desarrollo
 
-**31 de diciembre de 2026.** Migración 017 aplicada en QA. P01a, P02, P03, P04 y conciliación local de P05 probados con datos ficticios. Para confirmar la entrega completa verifica la revisión de Cloud Run, la función y P01b. Lee [AGENTS.md](../AGENTS.md) antes de editar.
+**31 de diciembre de 2026.** Entrega de seguridad y P01b comprobados en QA sobre `967ffaa`. Lee [AGENTS.md](../AGENTS.md) y el [registro del ensayo](#registro-para-el-siguiente-chat) antes de editar.
 
 ## Qué retomar
 
-**Siguiente paso integrado · P01b.** Comprueba el SHA en QA, la [configuración de la función](../SECURITY.md#configuración-de-acceso-en-qa) y el ensayo de abajo con dos titulares independientes. Si el entorno está ocupado, avanza en P06 con mediciones en una base efímera. No enviar correos externos ni generar cobros reales.
+**Siguiente paso · rendimiento del mural.** Reproduce `node scripts/measure-capacity.mjs --diagnose`. Perfila `board_state` y `board_slots` en PostgreSQL aislado con 20 publicaciones. Conserva la visibilidad de las ofertas propias, la hora de la oferta en curso, las restricciones de reemplazo y los plazos de cancelación. Compara resultados por titular y p95 antes de proponer una migración. Mantén los pagos y avisos simulados.
 
 | Orden propuesto | Estado | Resultado para cerrar |
 | --- | --- | --- |
 | P01a · Cancelación por el cliente | Verificado en PGlite y PostgreSQL 18.7 | Un solo aviso de reembolso simulado, hora disponible y ninguna liquidación |
-| P01b · Dos cuentas | Pendiente de comprobación integrada | Evidencia de reserva, recarga, cancelación y permisos en dos sesiones de QA |
+| P01b · Dos cuentas | Verificado en QA con Chrome y la API del piloto | Dos reservas persistentes, dos cancelaciones desde Mis reservas, una devolución simulada por reserva y horarios liberados |
 | P02 · Catálogo | Verificado con dos conexiones PostgreSQL 18.7 | Una sola aceptación válida. Renuncia, exclusión y reemplazo sin alterar el importe |
 | P03 · Avisos | [Simulación local](../server/noticeDelivery.mjs) probada | Registrar intentos, respuesta perdida y reintento sin duplicar. Falta programar ejecución y acordar transporte externo |
 | P04 · Confianza | [Contrato SQL](../supabase/tests/trust_flow.sql) con cuatro titulares | Se probaron mayoría de edad, rechazo motivado, reenvío, contacto restringido y calificación única tras completar. Acordar verificación real y conservación |
 | P05 · Pagos | [Conciliación de prueba](../tests/checkout.test.mjs) contra PostgreSQL en memoria | Se cubrieron duplicados, rechazo, respuesta perdida y aprobación sin cupo. Falta sandbox externo, webhook, devoluciones y liquidación |
-| P06 · Capacidad | Proyecciones disponibles | Medir carga, costes y restauración en un entorno aislado. Definir con evidencia cuándo cambiar infraestructura |
+| P06 · Capacidad | [Medición y restauración local](../scripts/measure-capacity.mjs) con 50 y 200 reservas | Perfilar los horarios en PostgreSQL aislado. Faltan concurrencia a escala, costos y recuperación gestionada |
 
 Si una tarea depende de una cuenta, despliegue o decisión pendiente, deja constancia de ese límite y avanza en el siguiente caso independiente. Revisa los cambios posteriores antes de dar por vigente la tabla.
 
@@ -57,9 +57,15 @@ Como ejemplo aritmético, una oferta de $15.000 con una comisión de 12 % deja $
 
 ## Registro para el siguiente chat
 
+**31-12-2026 · Entrega en QA.** [Actions 53017934809](https://github.com/fjcaroe/appwebatempo/actions/runs/53017934809) publicó `967ffaa` en `atempo-qa-qa-48c005d0` con el 100 % del tráfico. Se corrigió S4036 del detector de Git tras el primer intento de CI. SonarQube informó cobertura de 87,2 %, cero errores, bloqueantes y vulnerabilidades. Se comprobó la función `atempo-access` v2 con verificación de plataforma y credencial interna. Rechazó la petición sin credencial con 403. Se verificaron CSP, HSTS, origen no permitido (403), estado y actividad sin sesión (401). Cloud Logging registró la cuota de dirección única en modalidad `direct-run`. No se realizó una prueba de saturación.
+
+**31-12-2026 · P01b.** Dos titulares sintéticos distintos en contextos aislados de Chrome. La pasarela rechazó cambiar de titular y pedir Administración. Tras recuperar la cuenta cliente, la sesión anterior perdió acceso y el prestador conservó la suya. Se habilitó temporalmente solo la ficha ficticia del ensayo mediante una actualización acotada en QA. La primera oferta se envió desde el Mural. El contador de ofertas cambió el texto del botón y el automatizador no pudo localizarlo por coincidencia exacta. La aceptación, el pago simulado y el segundo acuerdo se probaron por la API del piloto. Para automatizar la pantalla, busca el botón de navegación por el comienzo del nombre «Mural».
+
+Se rechazaron tanto el pago anticipado como el solicitado por el prestador. Las dos reservas de $15.000 y comisión de $1.800 conservaron sus referencias al reintentar el pago. Tras salir y volver a ingresar ambas pantallas mostraron «Confirmada». Se cancelaron ambas desde Mis reservas. En las dos vistas se comprobó «Cancelada», sin contacto, horarios libres y reembolso simulado único por reserva. La base confirmó dos reservas canceladas sin liquidación y dos avisos de devolución. Al cierre se retiró la habilitación del prestador, se cerró el aviso y quedaron cero sesiones de ensayo. Los perfiles y los movimientos ficticios se conservaron para trazabilidad.
+
 **31-12-2026 · Seguridad y módulos.** La 017 se ensayó con reversión y se aplicó en QA como `20261231182748` sobre 016. La llamada interna de sesión queda revocada a los roles de API. En local pasaron 236 pruebas de Node, 17 migraciones y 19 contratos SQL. El análisis de Git y npm no identificó alertas. P01a y P02 también pasaron en PostgreSQL 18.7 con dos conexiones, Auth y cron simulados.
 
-**Preparación de QA.** Se configuró Secret Manager y una revisión sin tráfico. Al entregar el contenedor, publicar [la función](../SECURITY.md#configuración-de-acceso-en-qa) con su verificador y comprobar altas, sesiones, denegaciones y P01b. Las pruebas P03 se ejecutan explícitamente con `node --test server/noticeDelivery.test.mjs` y conservan el destinatario del aviso original. El transporte de prueba reconoce la misma referencia tras perder el acuse. No se envían correos.
+**P03 y P06 en local.** `node --test server/noticeDelivery.test.mjs` verifica el destinatario original y el reintento sin duplicar tras perder el acuse. No se envían correos. En PGlite, con 200 reservas y el mismo cliente, el p95 de 20 pares de lecturas fue de 596 ms con 20 publicaciones y 54 ms al ocultarlas transitoriamente. Tras la reversión las 20 seguían activas. La restauración del volcado gzip en otra instancia de memoria tardó 448 ms hasta abrir y conservó las vistas y permisos. La diferencia incluye el JSON y el cálculo del mural. No extrapolar estos tiempos a QA o producción.
 
 **31-12-2026 · Referencia técnica previa.** [Actions 52827708189](https://github.com/fjcaroe/appwebatempo/actions/runs/52827708189) sobre `df465ef` completó 213 pruebas, 16 migraciones y 16 contratos SQL locales, SonarQube y publicación de QA. La revisión `atempo-qa-qa-3aa877e4` recibió el tráfico en esa ejecución. Consulta [el historial de develop](https://github.com/fjcaroe/appwebatempo/actions?query=branch%3Adevelop) y el SHA actual para saber qué versión está activa. No se acreditó P01b con ese flujo.
 

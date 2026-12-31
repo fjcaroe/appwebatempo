@@ -6,7 +6,7 @@ La ruta principal del dominio de QA es multiusuario. La demo pública en `/demo`
 
 Usa la tabla al cambiar una ruta, un formulario, una consulta o la entrega. Registra en [continuidad](docs/continuidad.md) los resultados locales y qué falta comprobar en el servicio desplegado.
 
-La gravedad describe el hallazgo inicial. «Sin hallazgo» indica que la revisión no identificó un problema en ese punto. El estado corresponde al código local, pendiente de [entrega y validación en QA](#configuración-de-acceso-en-qa).
+La gravedad describe el hallazgo inicial. «Sin hallazgo» indica que la revisión no identificó un problema en ese punto. Para el resultado en el servicio desplegado consulta el [registro de QA](docs/continuidad.md#registro-para-el-siguiente-chat).
 
 | Nº | Control | Gravedad inicial | Estado local al 31-12-2026 | Qué verificar | Archivo y pruebas |
 | --- | --- | --- | --- | --- | --- |
@@ -36,6 +36,7 @@ La gravedad describe el hallazgo inicial. «Sin hallazgo» indica que la revisi�
 - Las sesiones de Supabase se transportan en cookies de host con Secure, HttpOnly y SameSite=Strict. La aplicación no entrega tokens en JSON ni guarda contraseñas en la base de negocio. El contenedor usa una clave publicable y la sesión del usuario. Nunca necesita la clave de servicio.
 - La cookie de acceso dura hasta 59 minutos y la de renovación hasta siete días. La [migración 017](supabase/migrations/20261231182748_sengo_qa_017_acceso_y_formularios.sql) exige un JWT vigente, un titular habilitado y una [sesión de Auth](https://supabase.com/docs/guides/auth/sessions) activa de menos de 168 horas desde el ingreso original. La renovación no extiende ese máximo de acceso a la agenda. La política general de tokens de Supabase se configura por separado.
 - Las tablas de `atempo_private` tienen RLS activado y no conceden acceso directo a los roles de la API. Las funciones públicas delegan en funciones privadas con ruta de búsqueda fija. Las reglas se aplican en PostgreSQL incluso si se llama directamente a la API de datos.
+- En QA se verificaron 19 tablas privadas con RLS y sin acceso directo para `anon` ni `authenticated`. Revisa en cada migración los avisos del asesor de Supabase sobre RLS sin políticas y funciones con permisos del propietario. Entre las RPC de Sengo solo `atempo_track` permite uso anónimo para la demo. La RPC `atempo_web` tampoco está concedida a cuentas autenticadas. El asesor también señala la protección de contraseñas filtradas desactivada en Auth. Revisa esta configuración antes de admitir cuentas reales.
 - El rol se resuelve con `auth.uid()`. La aplicación solo da de alta clientes o prestadores. Estos requieren aprobación manual. No se deduce acceso administrativo del correo. No se confía en el rol que declare el navegador.
 - Las reservas pendientes ocultan al cliente ante prestadores. Solo las partes asignadas ven el número de contacto mientras hay una reserva aceptada. Administración puede ver los perfiles y reservas. Una calificación puede aparecer en el perfil del prestador sin identificar al autor. Evita información privada en comentarios.
 - La base valida el precio y la disponibilidad, registra la comisión al reservar, bloquea la fila al asignar y aplica índices únicos por horario. Los avisos internos y el cambio de estado se escriben en la misma transacción. La campana no envía correos.
