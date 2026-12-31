@@ -2,11 +2,16 @@ import { spawnSync } from 'node:child_process'
 import { lstatSync, readFileSync } from 'node:fs'
 import { credentialKind } from './credentials.mjs'
 
+// npm añade binarios del proyecto al PATH. Usar el Git del sistema incluso
+// cuando el árbol de trabajo contiene dependencias todavía sin revisar.
+const gitExecutable = process.platform === 'win32' ? 'C:/Program Files/Git/cmd/git.exe' : '/usr/bin/git'
+
 function git(args, input) {
-  const result = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], {
+  const result = spawnSync(gitExecutable, ['-c', 'core.fsmonitor=false', ...args], {
     input, maxBuffer:64 * 1024 * 1024, windowsHide:true,
   })
   // Los errores del proceso pueden contener parte de los archivos examinados.
+  if (result.error?.code === 'ENOENT') throw Error('Falta Git en ' + gitExecutable)
   if (result.status !== 0) throw Error('No se completó la lectura de Git con ' + args[0])
   return result.stdout
 }

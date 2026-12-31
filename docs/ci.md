@@ -20,7 +20,7 @@ npm run check
 npm audit --audit-level=high
 ```
 
-La primera comprobación usa Git y Node sin instalar paquetes. Examina las rutas de trabajo sin ignorar, los archivos versionados y los objetos de las referencias locales. En CI se descarga el historial completo. El [detector](../scripts/credentials.mjs) busca formatos conocidos, archivos de configuración y asignaciones de claves. Informa familia y ubicación sin imprimir valores. No cubre ramas eliminadas sin referencias, secretos de formatos desconocidos ni el contenido privado de los servicios. Una alerta exige revisión. Ante una exposición confirmada, rota o revoca primero la credencial y revisa los usos antes de limpiar el historial.
+La primera comprobación usa Git y Node sin instalar paquetes. Ejecuta Git desde `/usr/bin/git` en Linux y macOS o `C:/Program Files/Git/cmd/git.exe` en Windows para evitar binarios del proyecto en el PATH de npm. Examina las rutas de trabajo sin ignorar, los archivos versionados y los objetos de las referencias locales. En CI se descarga el historial completo. El [detector](../scripts/credentials.mjs) busca formatos conocidos, archivos de configuración y asignaciones de claves. Informa familia y ubicación sin imprimir valores. No cubre ramas eliminadas sin referencias, secretos de formatos desconocidos ni el contenido privado de los servicios. Una alerta exige revisión. Ante una exposición confirmada, rota o revoca primero la credencial y revisa los usos antes de limpiar el historial.
 
 Se comprueban los límites entre capas, TypeScript, builds de demo y piloto, pruebas de dominio, HTTP y componentes, y contratos de PostgreSQL. Si el registro npm falla o devuelve alertas altas o críticas, el flujo se detiene.
 
