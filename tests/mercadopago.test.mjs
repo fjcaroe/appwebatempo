@@ -14,7 +14,7 @@ const checkoutUrl = 'https://www.mercadopago.cl/checkout/v1/redirect?order_id=' 
 const args = { reference, amount, orderId }
 const api = 'https://api.mercadopago.com'
 const seller = { id:2000, country_id:'CL', site_id:'MLC', tags:['test_user'], email:'test_user_2000@testuser.com' }
-const methods = ['debit_card','credit_card','digital_wallet','ticket','ticket','bank_transfer'].map(payment_type_id => ({payment_type_id}))
+const methods = ['debit_card','credit_card','digital_wallet','ticket','ticket','bank_transfer'].map(payment_type_id => ({payment_type_id,status:'active'}))
 const created = {
   id:orderId, user_id:'2000', country_code:'CHL', currency:'CLP', type:'online', processing_mode:'manual',
   total_amount:'24990', total_paid_amount:'0', external_reference:reference, checkout_url:checkoutUrl,
@@ -74,15 +74,44 @@ test('Solo un vendedor chileno marcado por el proveedor como usuario de prueba p
   ]) assert.throws(() => createMercadoPago({origin,token,payerEmail,request:async()=>{},...patch}),generic)
   for (const change of [
     {tags:[]},{tags:'test_user'},{tags:['real_user']},{site_id:'MLA'},{country_id:'AR'},{email:payerEmail},{id:null},
+    {email:payerEmail.toUpperCase()},{email:undefined},{email:' '},{email:null},
   ]) {
     const {client,calls}=setup({merchant:{...seller,...change}})
+    await assert.rejects(client.preflight(),generic)
     await assert.rejects(client.create(args),generic)
     await assert.rejects(client.inspect(args),generic)
     assert.ok(calls.every(c => c.url === api + '/users/me'))
   }
-  const {client,calls}=setup({list:[{payment_type_id:'ticket'}]})
-  await assert.rejects(client.create(args),generic)
-  assert.ok(!calls.some(c=>c.method==='POST'))
+  for (const method of [
+    {payment_type_id:'ticket',status:'active'}, {payment_type_id:'debit_card',status:'inactive'},
+    {payment_type_id:'credit_card'},
+  ]) {
+    const {client,calls}=setup({list:[method]})
+    await assert.rejects(client.preflight(),generic)
+    await assert.rejects(client.create(args),generic)
+    assert.ok(!calls.some(c=>c.method==='POST'))
+  }
+})
+
+test('La preparación exige una tarjeta activa y aborta si la segunda consulta supera el plazo compartido', async t => {
+  const {client}=setup({list:[{payment_type_id:'credit_card',status:'active'}]})
+  assert.equal(await client.preflight(),true)
+  t.mock.timers.enable({apis:['setTimeout']})
+  const started = Promise.withResolvers()
+  const request = (url,{signal}) => {
+    if (url===api+'/users/me') {
+      t.mock.timers.tick(8000)
+      return Response.json(seller)
+    }
+    started.resolve(signal)
+    return new Promise(()=>{})
+  }
+  const pending = createMercadoPago({origin,token,payerEmail,request}).preflight()
+  const signal = await started.promise
+  assert.equal(signal.aborted,false)
+  t.mock.timers.tick(4000)
+  await assert.rejects(pending,generic)
+  assert.equal(signal.aborted,true)
 })
 
 test('Rechaza importes, referencias e identificadores inválidos antes de iniciar solicitudes', async () => {
@@ -93,6 +122,8 @@ test('Rechaza importes, referencias e identificadores inválidos antes de inicia
   }
   for(const bad of [orderId.replace('TST',''),orderId+'/../',orderId+'?id=1',null])
     await assert.rejects(client.inspect({...args,orderId:bad}),generic)
+  await assert.rejects(client.create({...args,idempotencyKey:randomUUID()}),generic)
+  await assert.rejects(client.create({...args,reference:'sg2_'+'x'.repeat(43),idempotencyKey:'otro\r\n'}),generic)
   assert.equal(calls.length,0)
 })
 

@@ -1,20 +1,20 @@
 # Sengo · Continuidad del desarrollo
 
-**31 de diciembre de 2026.** La migración 018 y la aplicación están en QA. Dos cuentas distintas completaron dos veces la reserva y cancelación desde Chrome sobre la revisión `atempo-qa-qa-cc2e0edf`. Lee [AGENTS.md](../AGENTS.md) y el [registro del ensayo](#registro-para-el-siguiente-chat) antes de editar.
+**31 de diciembre de 2026.** 019 está aplicada en QA y ya se observó una ejecución de pg_cron. Las mediciones en Chrome local y el trabajo en la pasarela están en el [registro](#registro-para-el-siguiente-chat). Consulta [AGENTS.md](../AGENTS.md) antes de editar.
 
 ## Qué retomar
 
-**Siguiente paso · tiempos de pantalla.** Completa P06 en local con una prueba reproducible que mida desde la apertura del mural hasta que el cliente pueda seleccionar una hora. Separa el tiempo de la respuesta, el procesamiento y la presentación en Chrome. Usa el mismo volumen que en [la comparación SQL](ci.md#mural-y-avisos). Conserva la prueba de cuatro clientes como referencia y evita generar carga sobre el dominio compartido.
+**Siguiente paso · verificación de la entrega.** Confirma el SHA de la aplicación desplegada. Ejecuta en QA la [prueba de dos cuentas](ci.md#dos-cuentas-en-chrome) con `timing` después de publicar el aviso. Comprueba la simulación programada después de cancelar. Si el registro ya acredita esos pasos en la misma versión, avanza a la comprobación de Checkout Pro con credenciales de prueba autorizadas.
 
 | Orden propuesto | Estado | Resultado para cerrar |
 | --- | --- | --- |
 | P01a · Cancelación por el cliente | Verificado en PGlite y PostgreSQL 18.7 | Un solo aviso de reembolso simulado, hora disponible y ninguna liquidación |
 | P01b · Dos cuentas | [Verificado en QA desde Chrome](ci.md#dos-cuentas-en-chrome) | Dos acuerdos del mismo aviso, rechazo y reintento de pago simulado, reingreso, cancelación, devolución y liberación de cada hora |
 | P02 · Catálogo | Verificado con dos conexiones PostgreSQL 18.7 | Una sola aceptación válida. Renuncia, exclusión y reemplazo sin alterar el importe |
-| P03 · Avisos | [Lotes simulados](../scripts/simulate-notices.mjs) con reintentos prioritarios y límite por pasada | Pasaron errores transitorios, dos consumidores y deduplicación. Definir entrega externa y ejecución programada antes de conectar un proveedor |
+| P03 · Avisos | [Simulación programada](ci.md#avisos-programados-en-qa) en QA cada minuto | Comprobar el resultado por titular. La entrega externa requiere un proveedor y una política de contacto |
 | P04 · Confianza | [Contrato SQL](../supabase/tests/trust_flow.sql) con cuatro titulares y prueba de alta desde Chrome en QA | El formulario rechazó a un menor y el mural bloqueó la publicación sin aprobación. En SQL se probaron rechazo motivado, reenvío, contacto restringido y calificación única tras completar. Acordar verificación real y conservación |
-| P05 · Pagos | [Recuperación de orden](../tests/checkout-recovery.test.mjs) con respuestas simuladas y pruebas de conciliación en PostgreSQL local | Se conserva la orden tras 409, 429 y 503 y se protege una orden posterior al navegar. Falta sandbox externo, webhook, devoluciones y liquidación |
-| P06 · Capacidad | [Comparación 017 y 018](../scripts/measure-board-postgres.sh) secuencial y con cuatro conexiones. Restauración local | Medir tiempos completos por pantalla y costos en un entorno aislado. Falta recuperación gestionada |
+| P05 · Pagos | [Preparación](ci.md#verificación-de-mercado-pago) y recuperación ante conflictos de creación en el catálogo | Pruebas con proveedor simulado. Falta validar una compra externa con dos cuentas de prueba, webhooks, devoluciones y liquidación |
+| P06 · Capacidad | [Tiempo hasta elegir hora](ci.md#desde-el-mural-hasta-elegir-una-hora) en Chrome, cuatro conexiones SQL y restauración local | Comparar con escritorio en QA. Faltan dispositivo móvil, costos y recuperación gestionada |
 
 Si una tarea depende de una cuenta, despliegue o decisión pendiente, deja constancia de ese límite y avanza en el siguiente caso independiente. Revisa los cambios posteriores antes de dar por vigente la tabla.
 
@@ -56,6 +56,12 @@ Como ejemplo aritmético, una oferta de $15.000 con una comisión de 12 % deja $
 - **Decisiones de producto abiertas.** Acordar plazos sin asignación, reemplazo, cobro y devolución, canales de contacto y notificación, custodia de documentos y condiciones de salida a producción. Para el piloto se puede evaluar una comuna con cinco prestadores y diez solicitudes en treinta días. Es una propuesta de medición.
 
 ## Registro para el siguiente chat
+
+**31-12-2026 · 019.** La [migración de QA](../supabase/migrations/20261231193405_sengo_qa_019_avisos_programados.sql) encola exclusivamente las copias nuevas para `@example.test`. Se verificaron 20 tablas privadas con RLS y sin lectura ni escritura directa de los roles de usuario. Ningún rol de API obtuvo acceso al proceso ni a su cola. En PostgreSQL 18.7 dos conexiones procesaron tres avisos en lotes de uno y dos. Una nueva pasada obtuvo cero y los anteriores a la migración no se incorporaron. En QA se comprobó el programa activo y su primera ejecución satisfactoria, sin invocar manualmente el proceso.
+
+**P06 · Chrome local.** 40 mediciones tras cinco calentamientos con Chrome 159, Playwright Core 1.66.1, Node 24.19.0 y PGlite 0.6.4 hasta 019. En 1440 × 900 se seleccionó una hora en las 45 navegaciones. Las cifras son p50 / p95 en ms. Con 101 perfiles, 20 avisos y 200 reservas, la carga local de estado fue 61,3 / 100,7, incluida la lectura SQL de 56,3 / 92,6. El menú tardó 10,5 / 16,8 en aparecer en el DOM tras la respuesta y 31,7 / 63,7 en quedar disponible. Desde el clic en Mural hasta la primera hora pulsable transcurrieron 74,9 / 102,4, incluido el intervalo automático de 32,4 / 46,9 para pulsar Hacer una oferta. [Método y límites](ci.md#desde-el-mural-hasta-elegir-una-hora).
+
+**P05 · Catálogo.** Las 36 pruebas de pagos con respuestas simuladas cubren vendedor de prueba distinto del comprador, tarjeta activa, apertura simultánea, conflictos, recuperación de una orden única, compatibilidad con comprobantes previos y conciliación con la reserva. El verificador sin variables salió con código 2, sin red. No se encontraron las referencias de prueba en el servicio de QA, Secret Manager ni GitHub. Se mantuvo desactivado Checkout Pro. No se efectuó una compra con el proveedor.
 
 **31-12-2026 · P01b completo en Chrome, hora de Santiago.** Sobre `atempo-qa-qa-cc2e0edf`, un cliente y un prestador se dieron de alta en contextos aislados. El formulario rechazó la edad de 16 años y el prestador adulto sin verificar no pudo publicar. Como preparación, se habilitó temporalmente por SQL la ficha ficticia recién creada. Las cuentas no recibieron permisos administrativos. Las acciones de ambos titulares se realizaron desde la interfaz mediante [el ejecutor de QA](../scripts/qa-board-ui.mjs).
 

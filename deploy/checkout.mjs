@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { createMercadoPago } from './mercadopago.mjs'
+import { createMercadoPago, OrderConflict, validRequestId } from './mercadopago.mjs'
 
 const uncertain = () => ({status:503,
   error:'El pago de prueba figura aprobado, pero aún no confirmamos la reserva. Consulta la misma orden sin volver a pagar.'})
@@ -31,13 +31,42 @@ function reconcile(result, state, payload) {
   return {data:{id,paymentStatus:'approved',...(data.replayed===true ? {replayed:true} : {})}}
 }
 
+// La clave del proveedor identifica el intento del titular. La referencia
+// distingue además sus condiciones, incluso entre dos horas de igual precio.
+// El UUID original sigue siendo la clave de la reserva en PostgreSQL.
+function orderKeys(token, state, intent) {
+  const scope = [state.accountId ?? state.actorId, state.actorId, intent.requestId.toLowerCase()]
+  const sign = (...parts) => createHmac('sha256',token).update(JSON.stringify(parts)).digest('base64url')
+  const idempotencyKey = 'sg2_' + sign('attempt',scope)
+  const reference = 'sg2_' + sign('order',scope,intent.serviceId,intent.areaId,intent.date,intent.time,intent.price)
+  const proof = orderId => sign('ticket',reference,orderId)
+  function verifiedReference(orderId, value) {
+    if (typeof orderId!=='string' || typeof value!=='string' || !/^[\w-]{43}$/.test(value)) return null
+    const matches = expected => timingSafeEqual(Buffer.from(expected),Buffer.from(value))
+    if (matches(proof(orderId))) return reference
+    // Solo lectura de comprobantes ya firmados antes de vincular la referencia.
+    return matches(sign('sengo-qa-v1',state.actorId,orderId,intent)) ? intent.requestId : null
+  }
+  return {idempotencyKey, reference, proof, verifiedReference}
+}
+
 // Solo se habilita con un vendedor de pruebas. Un retorno del navegador no acredita el pago.
 export function checkoutPro({ token, payerEmail, origin, request }) {
   if (!token && !payerEmail) return null
   if (!token || !payerEmail) throw Error('Configuración de pruebas de Mercado Pago incompleta.')
   const gateway = createMercadoPago({ token, payerEmail, origin, request })
-  function proof(actor, orderId, intent) {
-    return createHmac('sha256',token).update(JSON.stringify(['sengo-qa-v1',actor,orderId,intent])).digest()
+  const creating = new Map()
+  async function openOrder({idempotencyKey,reference,proof},amount) {
+    // Solo agrupa llamadas simultáneas. Otra instancia obtiene la misma clave
+    // y consulta al proveedor, sin depender de la memoria de este proceso.
+    const active = creating.get(idempotencyKey)
+    if (active && active.reference !== reference) throw new OrderConflict()
+    if (active) return active.result
+    const result = gateway.create({reference,idempotencyKey,amount}).then(({orderId,checkoutUrl}) =>
+      ({orderId,checkoutUrl,proof:proof(orderId)}))
+    creating.set(idempotencyKey,{reference,result})
+    try { return await result }
+    finally { creating.delete(idempotencyKey) }
   }
   return async function check({ phase, state, body, book }) {
     const actor = state.actorId
@@ -45,24 +74,26 @@ export function checkoutPro({ token, payerEmail, origin, request }) {
       return {status:403,error:'Elige tu perfil de cliente.'}
     const {requestId,serviceId,areaId,date,time,price,orderId} = body
     const intent = {requestId,serviceId,areaId,date,time,price}
-    if (![serviceId,areaId,date,time].every(x=>typeof x==='string' && x.length>0 && x.length<=80)
+    if (!['checkout','payment'].includes(phase) || !validRequestId(requestId) ||
+      ![serviceId,areaId,date,time].every(x=>typeof x==='string' && x.length>0 && x.length<=80)
       || !Number.isInteger(price) || price<1 || price>9999999)
       return {status:400,error:'Revisa los datos de la reserva.'}
+    const keys = orderKeys(token,state,intent)
     if (phase==='checkout') {
       const service = state.services.find(s=>s.active && s.id===serviceId && s.price===price)
       const slot = state.availability?.some(o=>o.serviceId===serviceId && o.areaId===areaId
         && o.slots.includes(date+'T'+time))
       if (!service || !slot || !state.areas.some(a=>a.id===areaId && a.active))
         return {status:409,error:'Cambió la tarifa o el horario. Revisa la reserva.'}
-      const created = await gateway.create({reference:requestId,amount:service.price})
-      return {data:{orderId:created.orderId,checkoutUrl:created.checkoutUrl,
-        proof:proof(actor,created.orderId,intent).toString('base64url')}}
+      try { return {data:await openOrder(keys,service.price)} }
+      catch (error) {
+        if (!(error instanceof OrderConflict)) throw error
+        return {status:409,error:'No se puede volver a abrir esta orden de prueba. Revisa Mis reservas sin volver a pagar.'}
+      }
     }
-    if (typeof orderId!=='string' || typeof body.proof!=='string' ||
-      !/^[\w-]{43}$/.test(body.proof) ||
-      !timingSafeEqual(proof(actor,orderId,intent),Buffer.from(body.proof,'base64url')))
-      return {status:403,error:'No se pudo validar la orden de esta cuenta.'}
-    const payment = await gateway.inspect({orderId,reference:requestId,amount:price})
+    const reference = keys.verifiedReference(orderId,body.proof)
+    if (!reference) return {status:403,error:'No se pudo validar la orden de esta cuenta.'}
+    const payment = await gateway.inspect({orderId,reference,amount:price})
     if (['pending','rejected'].includes(payment.status)) return {data:{paymentStatus:payment.status}}
     if (payment.status!=='approved' || !['debit','credit'].includes(payment.card)) throw Error('Pago no verificado.')
     // La operación de reserva vuelve a comprobar precio y disponibilidad en PostgreSQL.

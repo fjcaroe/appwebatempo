@@ -1,6 +1,6 @@
 // node scripts/qa-board-ui.mjs --qa [ruta absoluta al paquete playwright-core]
 // Por consola, una etapa por línea. Tras locked, habilitar el prestador de prueba.
-// info, start, locked, publish, offer, accept, decline, pay, relog, observe, cancel, verify, close, exit
+// info, start, locked, publish, timing, offer, accept, decline, pay, relog, observe, cancel, verify, close, exit
 // Tras verify se puede usar second y repetir desde offer con otra hora del mismo aviso.
 // reload vuelve a leer este archivo tras corregir un selector, sin repetir acciones.
 // La prueba crea dos cuentas y un aviso en QA. No conserva claves ni imágenes.
@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
+import { measureBoardClick } from './board-timing.mjs'
 
 const [flag, driver, ...extra] = process.argv.slice(2)
 if (flag !== '--qa' || (driver && !isAbsolute(driver)) || extra.length) {
@@ -55,6 +56,7 @@ async function openPage(user) {
   }
   const context = await browser.newContext({
     locale: 'es-CL', timezoneId: 'America/Santiago', acceptDownloads: false, serviceWorkers: 'block',
+    viewport: { width: 1440, height: 900 },
   })
   await context.route('**/*', route => new URL(route.request().url()).origin === origin
     ? route.continue() : route.abort())
@@ -179,6 +181,40 @@ async function publish() {
     await submit(page, button(dialog(page), 'Publicar en el mural'))
   }
   await button(post(page), 'Cerrar aviso').waitFor()
+}
+
+// Una sola recarga. No se envían ofertas ni se fuerzan consultas de agenda
+// por muestra. Los horarios provienen del estado que ya tiene el cliente.
+async function timing() {
+  const page = await reload(client)
+  stage = 'medir_mural'
+  const initial = await page.evaluate(() => {
+    const state = performance.getEntriesByType('resource')
+      .filter(r => new URL(r.name).pathname === '/pilot/state').at(-1)
+    return state && { stateMs: state.duration, elapsedMs: performance.now() }
+  })
+  check(initial && initial.stateMs > 0, 'sin_duracion_estado')
+  const runs = []
+  for (let i = 0; i <= 10; i++) {
+    if (i) {
+      await nav(page, client.agenda)
+      await page.getByRole('heading', { name: client.agenda, exact: true }).waitFor()
+    }
+    const sample = await measureBoardClick(page, title)
+    check(sample.totalMs > 0 && Object.values(sample).every(n => Number.isFinite(n) && n >= 0), 'tiempo_invalido')
+    runs.push(sample)
+    await closeDialog(page)
+  }
+  const first = runs.shift()
+  const ms = n => Number(n.toFixed(1))
+  const summary = {}
+  for (const name of Object.keys(first)) {
+    const values = runs.map(row => row[name]).sort((a, b) => a - b)
+    summary[name] = [ms(values[4]), ms(values[9])]
+  }
+  // Solo métricas agregadas, sin identificadores, títulos ni contenido de respuestas.
+  console.log('QA_MS', JSON.stringify({ initialState: ms(initial.stateMs), initialPage: ms(initial.elapsedMs),
+    first: ms(first.totalMs), samples: runs.length, p50_p95: summary }))
 }
 
 async function hours() {
@@ -375,7 +411,7 @@ async function second() {
   booking = undefined
 }
 
-const commands = { start, locked, publish, offer, accept, decline, pay, relog, observe, cancel, verify: () => observe(true), second, close: closePost }
+const commands = { start, locked, publish, timing, offer, accept, decline, pay, relog, observe, cancel, verify: () => observe(true), second, close: closePost }
 
 // Las páginas y las fichas siguen en este proceso. Incluso si una acción se
 // interrumpe, el siguiente comando verá la misma reserva y las mismas cuentas.

@@ -2,12 +2,15 @@
 const api = 'https://api.mercadopago.com'
 const checkout = 'https://www.mercadopago.cl/checkout/v1/redirect?order_id='
 const referenceId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+const scopedId = /^sg2_[\w-]{43}$/
 const testOrder = /^ORDTST[A-Z0-9]{26}$/
 const cardTypes = new Map([['debit_card', 'debit'], ['credit_card', 'credit']])
 const failure = () => Error('No se pudo verificar la operación de prueba de Mercado Pago.')
 const requireValid = condition => { if (!condition) throw failure() }
 const matches = (pattern, value) => typeof value === 'string' && pattern.test(value)
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value)
+export const validRequestId = value => matches(referenceId,value)
+export class OrderConflict extends Error {}
 // En Chile no hay centavos. Algunas respuestas representan los pesos con decimales nulos.
 const sameAmount = (value, expected) =>
   matches(/^(0|[1-9][0-9]{0,6})(\.0{1,2})?$/, value) && Number(value) === expected
@@ -19,7 +22,7 @@ function exclusions(methods) {
   for (const method of methods) {
     const type = method?.payment_type_id
     requireValid(matches(/^[a-z_]{1,50}$/, type))
-    if (cardTypes.has(type)) cards = true
+    if (cardTypes.has(type)) cards ||= method.status === 'active'
     else blocked.add(type === 'digital_wallet' ? 'wallet' : type)
   }
   requireValid(cards)
@@ -65,47 +68,88 @@ function paymentStatus(order, amount) {
   return { status: 'pending' }
 }
 
+// Si se perdió la respuesta de creación y el reintento informa conflicto,
+// buscar una sola coincidencia. Nunca emitir otro POST ni cambiar la clave.
+async function recoverOrder(call, {reference,amount}, seller) {
+  const end = Date.now()
+  const filter = new URLSearchParams({
+    begin_date:new Date(end - 30 * 86400000).toISOString(), end_date:new Date(end).toISOString(),
+    external_reference:reference, page:'1', page_size:'2',
+  })
+  const {data,paging} = await call('/v1/orders?' + filter)
+  if (!Array.isArray(data) || data.length!==1 || paging?.total!=='1' ||
+      paging.total_pages!=='1' || paging.offset!=='0') throw new OrderConflict()
+  const match = data[0]
+  requireValid(matches(testOrder,match?.id) && match.external_reference===reference &&
+    match.user_id===seller && match.currency==='CLP' && sameAmount(match.total_amount,amount) &&
+    match.type==='online' && match.processing_mode==='manual' &&
+    (match.live_mode===undefined || match.live_mode===false))
+  if (match.status!=='created') throw new OrderConflict()
+  const order = await call('/v1/orders/' + match.id)
+  requireValid(order?.id===match.id)
+  verifyOrder(order,{reference,amount},seller)
+  if (order.status!=='created') throw new OrderConflict()
+  // La consulta por ID puede omitir checkout_url. Se conoce el dominio
+  // chileno y solo se admite el identificador de prueba ya verificado.
+  return {...order,checkout_url:checkout + order.id}
+}
+
+function validateInput({reference, amount, orderId, idempotencyKey = reference}, mode) {
+  const scoped = matches(scopedId,reference)
+  requireValid((scoped || validRequestId(reference)) &&
+    Number.isSafeInteger(amount) && amount > 0 && amount <= 9_999_999)
+  if (mode==='inspect') requireValid(matches(testOrder,orderId))
+  else requireValid(scoped ? matches(scopedId,idempotencyKey) : idempotencyKey===reference)
+}
+
 export function createMercadoPago({ token, origin, payerEmail, request = fetch } = {}) {
   requireValid(origin === 'https://sengo-qa.stepsapp.cl' &&
     matches(/^APP_USR-[A-Za-z0-9_-]{20,512}$/, token) &&
     matches(/^test_user_[0-9]{1,20}@testuser\.com$/, payerEmail) && typeof request === 'function')
   const returnUrl = origin + '/?retorno=mp'
 
-  async function execute(input, create) {
+  async function execute(mode, input = {}) {
     const controller = new AbortController()
     let timer
+    const idempotencyKey = input?.idempotencyKey ?? input?.reference
     async function call(path, body) {
       controller.signal.throwIfAborted()
       const response = await request(api + path, {
         method: body ? 'POST' : 'GET', signal: controller.signal, redirect: 'error', credentials: 'omit',
         headers: {
           Accept: 'application/json', Authorization: 'Bearer ' + token,
-          ...(body ? { 'Content-Type': 'application/json', 'X-Idempotency-Key': body.external_reference } : {}),
+          ...(body ? { 'Content-Type': 'application/json', 'X-Idempotency-Key': idempotencyKey } : {}),
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       })
-      requireValid(!response.redirected && response.status === (body ? 201 : 200))
+      requireValid(!response.redirected)
+      if (body && response.status===409 && matches(scopedId,input.reference)) {
+        await response.body?.cancel()
+        throw new OrderConflict()
+      }
+      requireValid(response.status === (body ? 201 : 200))
       return response.json()
     }
     async function run() {
+      if (mode!=='preflight') validateInput(input,mode)
       const { reference, amount, orderId } = input
-      requireValid(matches(referenceId, reference) && Number.isSafeInteger(amount) && amount > 0 &&
-        amount <= 9_999_999 && (create || matches(testOrder, orderId)))
 
       // APP_USR es común a prueba y producción. No crear órdenes sin verificar
       // al vendedor sintético y su país directamente con el proveedor.
       const me = await call('/users/me')
       requireValid(me.site_id === 'MLC' && me.country_id === 'CL' && Array.isArray(me.tags) &&
-        me.tags.includes('test_user') && me.email !== payerEmail &&
+        me.tags.includes('test_user') && matches(/^[^\s@]{1,64}@[^\s@]{1,253}$/,me.email) &&
+        me.email.toLowerCase() !== payerEmail &&
         (Number.isSafeInteger(me.id) && me.id > 0 || matches(/^[1-9][0-9]{0,19}$/, me.id)))
       const seller = String(me.id)
-      if (!create) {
+      if (mode==='inspect') {
         const order = await call('/v1/orders/' + orderId)
         verifyOrder(order, { reference, amount }, seller)
         requireValid(order.id === orderId)
         return paymentStatus(order, amount)
       }
       const blocked = exclusions(await call('/v1/payment_methods'))
+      if (mode==='preflight') return true
       const description = 'Reserva de prueba de Sengo'
       // La moneda viene determinada por el país del vendedor. Validar CLP en ambas respuestas.
       const order = await call('/v1/orders', {
@@ -116,6 +160,9 @@ export function createMercadoPago({ token, origin, payerEmail, request = fetch }
           online: { success_url: returnUrl, failure_url: returnUrl, pending_url: returnUrl, auto_return: 'all' },
           payment_method: { not_allowed_types: blocked, max_installments: 1 },
         },
+      }).catch(error => {
+        if (!(error instanceof OrderConflict)) throw error
+        return recoverOrder(call,{reference,amount},seller)
       })
       verifyOrder(order, { reference, amount }, seller)
       requireValid(order.status === 'created' && order.checkout_url === checkout + order.id &&
@@ -126,7 +173,8 @@ export function createMercadoPago({ token, origin, payerEmail, request = fetch }
       // El plazo cubre todo el flujo, incluso la descarga de los cuerpos de respuesta.
       const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(failure()), 12_000) })
       return await Promise.race([run(), timeout])
-    } catch {
+    } catch (error) {
+      if (error instanceof OrderConflict) throw error
       throw failure()
     } finally {
       clearTimeout(timer)
@@ -134,7 +182,8 @@ export function createMercadoPago({ token, origin, payerEmail, request = fetch }
     }
   }
   return {
-    create: input => execute(input, true),
-    inspect: input => execute(input, false),
+    preflight: () => execute('preflight'),
+    create: input => execute('create',input),
+    inspect: input => execute('inspect',input),
   }
 }

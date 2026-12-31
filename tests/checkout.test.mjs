@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { createPreview } from '../deploy/server.mjs'
+import { checkoutPro } from '../deploy/checkout.mjs'
 
 const origin = 'https://sengo-qa.stepsapp.cl'
 const url = 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co'
@@ -47,18 +48,25 @@ async function local(t, enabled = true, rpc) {
   const mercadoPago = {
     token, payerEmail,
     request:async (target, options) => {
-      const path = new URL(target).pathname
-      mp.push({ path, method:options.method, body:options.body })
-      if (path === '/users/me') return Response.json({id:2000,site_id:'MLC',country_id:'CL',tags:['test_user']})
-      if (path === '/v1/payment_methods') return Response.json([{payment_type_id:'debit_card'}])
+      const {pathname:path,searchParams} = new URL(target)
+      mp.push({ path, method:options.method, body:options.body, searchParams, attempt:options.headers['X-Idempotency-Key'] })
+      if (path === '/users/me') return Response.json({id:2000,site_id:'MLC',country_id:'CL',tags:['test_user'],email:'test_user_2000@testuser.com'})
+      if (path === '/v1/payment_methods') return Response.json([{payment_type_id:'debit_card',status:'active'}])
       if (path === '/v1/orders' && options.method === 'POST') {
+        if (fixture.duplicate) return Response.json({errors:[{code:'idempotency_key_already_used'}]}, {status:409})
         const body = JSON.parse(options.body)
         order = {
           id:orderId, type:'online', processing_mode:'manual', country_code:'CHL', currency:'CLP',
           user_id:'2000', total_amount:body.total_amount, total_paid_amount:'0', checkout_url:checkoutUrl,
           external_reference:body.external_reference, status:'created', status_detail:'created',
         }
+        if (fixture.lost) throw Error('Respuesta cortada después de crear la orden')
         return Response.json(order, {status:201})
+      }
+      if (path === '/v1/orders' && options.method === 'GET') {
+        const data = order?.external_reference === searchParams.get('external_reference')
+          ? [{...order,...fixture.match}] : []
+        return Response.json({data,paging:{total:String(data.length),total_pages:'1',offset:'0',limit:'2',...fixture.paging}})
       }
       if (path === '/v1/orders/' + orderId && options.method === 'GET') {
         if (fixture.status === 'failed')
@@ -69,7 +77,7 @@ async function local(t, enabled = true, rpc) {
           return Response.json({...order, status:'processed', status_detail:'accredited', total_paid_amount:'24990',
             transactions:{payments:[payment]}})
         }
-        return Response.json(order)
+        return Response.json({...order,checkout_url:undefined,...fixture.detail})
       }
       throw Error('Endpoint inesperado')
     },
@@ -99,7 +107,14 @@ async function local(t, enabled = true, rpc) {
     return {...selection,orderId,proof:body.proof}
   }
   const writes = () => sql.filter(c => c.method === 'atempo_book_once')
-  return { page, post, start, state, fixture, sql, mp, writes }
+  const legacy = () => {
+    const {requestId,serviceId,areaId,date,time,price} = intent
+    const original = {requestId,serviceId,areaId,date,time,price}
+    order = {...order,external_reference:requestId}
+    const proof = createHmac('sha256',token).update(JSON.stringify(['sengo-qa-v1',actorId,orderId,original])).digest('base64url')
+    return {...intent,orderId,proof}
+  }
+  return { page, post, start, state, fixture, sql, mp, writes, legacy, instance:()=>checkoutPro({origin,...mercadoPago}) }
 }
 
 test('Sin credenciales no se habilita el botón ni las rutas del pago externo', async t => {
@@ -138,6 +153,115 @@ test('La comprobación de pago exige la orden firmada para el perfil y la reserv
   state.actorId = state.users[0].id = randomUUID()
   assert.equal((await post('payment',input)).status,403)
   assert.equal(mp.length,initial)
+  assert.equal(writes().length,0)
+})
+
+test('Dos aperturas simultáneas comparten un POST, sin reutilizar la misma hora para otra intención', async t => {
+  const {state,instance,mp,writes} = await local(t)
+  state.availability[0].slots.push('2026-12-30T11:00')
+  const service = instance()
+  const open = body => service({phase:'checkout',state,body})
+  assert.equal((await open({...intent,requestId:'prueba'})).status,400)
+  assert.equal((await service({phase:'otra',state,body:intent})).status,400)
+  assert.equal(mp.length,0)
+  const [first,duplicate,conflict] = await Promise.all([
+    open(intent),open({...intent,requestId:intent.requestId.toUpperCase()}),open({...intent,time:'11:00'}),
+  ])
+  assert.equal(first.data.orderId,orderId)
+  assert.deepEqual(first,duplicate)
+  assert.equal(conflict.status,409)
+  assert.equal(mp.filter(c=>c.method==='POST').length,1)
+  assert.equal(writes().length,0)
+})
+
+test('Una respuesta perdida al abrir la prueba se recupera en otra instancia con la misma clave y dos lecturas', async t => {
+  const {post,state,instance,mp,fixture,writes} = await local(t)
+  fixture.lost=true
+  assert.equal((await post('checkout',intent)).status,503)
+  assert.equal(mp.filter(c=>c.method==='POST').length,1)
+  fixture.lost=false
+  fixture.duplicate=true
+  const check=instance()
+  const {data} = await check({phase:'checkout',state,body:intent})
+  assert.equal(data.orderId,orderId)
+  assert.equal(data.checkoutUrl,checkoutUrl)
+  assert.match(data.proof,/^[\w-]{43}$/)
+  const [first,retry,extra] = mp.filter(c=>c.method==='POST')
+  assert.equal(extra,undefined)
+  assert.equal(first.attempt,retry.attempt)
+  assert.equal(first.body,retry.body)
+  const ref = JSON.parse(first.body).external_reference
+  assert.match(ref,/^[\w-]{1,64}$/)
+  assert.notEqual(first.attempt,ref)
+  for (const id of [intent.requestId,state.actorId,account]) {
+    assert.ok(!first.body.includes(id) && !first.attempt.includes(id))
+  }
+  const {searchParams} = mp.at(-2)
+  assert.equal(searchParams.get('external_reference'),ref)
+  assert.equal(searchParams.get('page_size'),'2')
+  assert.equal(Date.parse(searchParams.get('end_date')) - Date.parse(searchParams.get('begin_date')),30*86400000)
+  assert.equal(mp.at(-1).path,'/v1/orders/'+orderId)
+  assert.ok(mp.slice(-2).every(c=>c.method==='GET' && !c.attempt))
+  assert.equal(writes().length,0)
+  fixture.status='processed'
+  const result=await post('payment',{...intent,orderId,proof:data.proof})
+  assert.deepEqual(result,{status:200,body:{id:'AT-100',paymentStatus:'approved'}})
+  assert.equal(writes()[0].body.request_id,intent.requestId)
+})
+
+test('El UUID del navegador no permite tomar una orden del mismo precio de otra cuenta, perfil u hora',async t => {
+  const {start,state,mp,fixture,instance,writes} = await local(t)
+  const ticket=await start()
+  state.availability[0].slots.push('2026-12-30T11:00')
+  fixture.duplicate=true
+  const original=mp.at(-1)
+  const actorId=randomUUID()
+  for (const [change,body] of [
+    [{accountId:randomUUID()},intent],
+    [{actorId,users:[{id:actorId,role:'client'}]},intent],
+    [{},{...intent,time:'11:00'}],
+  ]) {
+    const service=instance()
+    const context={...state,...change}
+    const retry=await service({phase:'checkout',state:context,body})
+    assert.equal(retry.status,409)
+    assert.equal(retry.data,undefined)
+    const post=mp.findLast(c=>c.method==='POST')
+    assert.equal(post.attempt===original.attempt,body.time==='11:00')
+    assert.notEqual(JSON.parse(post.body).external_reference,JSON.parse(original.body).external_reference)
+    const before=mp.length
+    assert.equal((await service({phase:'payment',state:context,body:{...ticket,...body}})).status,403)
+    assert.equal(mp.length,before)
+  }
+  assert.equal(writes().length,0)
+})
+
+test('Un conflicto no redirige si hay más de una coincidencia, datos ajenos o una orden ya procesada',async t => {
+  const {post,start,mp,fixture,writes} = await local(t)
+  await start()
+  fixture.duplicate=true
+  for (const [patch,status] of [
+    [{paging:{total:'2'}},409], [{match:{user_id:'9999'}},503],
+    [{match:{status:'processed'}},409], [{detail:{currency:'USD'}},503],
+    [{detail:{checkout_url:'https://otro.example.test/'}},503], [{status:'processed'},409],
+  ]) {
+    Object.assign(fixture,{paging:null,match:null,detail:null,status:'created'},patch)
+    const before=mp.length
+    const res = await post('checkout',intent)
+    assert.equal(res.status,status)
+    assert.deepEqual(Object.keys(res.body),['error'])
+    assert.equal(mp.slice(before).filter(c=>c.method==='POST').length,1)
+  }
+  assert.equal(writes().length,0)
+})
+
+test('Los comprobantes anteriores siguen consultables, sin admitir cambios ni usarlos en órdenes nuevas', async t => {
+  const {post,start,legacy,mp,writes} = await local(t)
+  await start()
+  const ticket=legacy()
+  assert.notEqual(JSON.parse(mp.at(-1).body).external_reference,ticket.requestId)
+  assert.deepEqual(await post('payment',ticket),{status:200,body:{paymentStatus:'pending'}})
+  assert.equal((await post('payment',{...ticket,time:'11:00'})).status,403)
   assert.equal(writes().length,0)
 })
 
